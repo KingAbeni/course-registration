@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import Login from './pages/Login';
@@ -33,41 +33,25 @@ export default function App() {
         {/* Student — UCRP-6, 7, 8, 9 */}
         <Route path="/student" element={
           <ProtectedRoute roles={['student']}>
-            <Navigate to="/student/courses" replace />
+            <StudentLayout><Outlet /></StudentLayout>
           </ProtectedRoute>
-        } />
-        <Route path="/student/courses" element={
-          <ProtectedRoute roles={['student']}>
-            <StudentLayout><Courses /></StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/registrations" element={
-          <ProtectedRoute roles={['student']}>
-            <StudentLayout><MyRegistrations /></StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/timetable" element={
-          <ProtectedRoute roles={['student']}>
-            <StudentLayout><Timetable /></StudentLayout>
-          </ProtectedRoute>
-        } />
+        }>
+          <Route index         element={<Navigate to="courses" replace />} />
+          <Route path="courses"       element={<Courses />} />
+          <Route path="registrations" element={<MyRegistrations />} />
+          <Route path="timetable"     element={<Timetable />} />
+        </Route>
 
         {/* Faculty — UCRP-10, 11, 12, 17, 18 */}
         <Route path="/faculty" element={
           <ProtectedRoute roles={['faculty','admin']}>
-            <Navigate to="/faculty/courses" replace />
+            <FacultyLayout><Outlet /></FacultyLayout>
           </ProtectedRoute>
-        } />
-        <Route path="/faculty/courses" element={
-          <ProtectedRoute roles={['faculty','admin']}>
-            <FacultyLayout><MyCourses /></FacultyLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/faculty/offerings" element={
-          <ProtectedRoute roles={['faculty','admin']}>
-            <FacultyLayout><MyOfferings /></FacultyLayout>
-          </ProtectedRoute>
-        } />
+        }>
+          <Route index element={<Navigate to="courses" replace />} />
+          <Route path="courses"      element={<MyCourses />} />
+          <Route path="open-courses" element={<MyOfferings />} />
+        </Route>
 
         {/* Advisor — UCRP-13..14 */}
         <Route path="/advisor/*" element={

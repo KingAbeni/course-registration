@@ -99,18 +99,18 @@ export default function MyOfferings() {
   return (
     <div>
       <div className={styles.pageHeader}>
-        <h1 className={styles.pageTitle}>My Offerings</h1>
+        <h1 className={styles.pageTitle}>Open Courses</h1>
         <button className={styles.btnPrimary} onClick={()=>setShowForm(f=>!f)} disabled={courses.length===0}>
-          {showForm ? 'Cancel' : '+ New Offering'}
+          {showForm ? 'Cancel' : '+ Open New Course'}
         </button>
       </div>
-      {courses.length===0 && !loading && <p className={styles.info}>Create a course first before adding offerings.</p>}
+      {courses.length===0 && !loading && <p className={styles.info}>Create a course first before opening it for registration.</p>}
 
       {toast && <div className={`${styles.toast} ${styles[toast.type]}`}>{toast.msg}</div>}
 
       {showForm && (
         <form className={styles.formCard} onSubmit={handleCreateOffering}>
-          <h3 className={styles.formTitle}>New Offering</h3>
+          <h3 className={styles.formTitle}>Open Course for Registration</h3>
           <div className={styles.formRow}>
             <div className={styles.field} style={{flex:2}}>
               <label className={styles.label}>Course</label>

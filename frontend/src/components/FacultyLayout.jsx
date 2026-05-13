@@ -3,8 +3,8 @@ import { useAuth } from '../context/AuthContext';
 import styles from './FacultyLayout.module.css';
 
 const NAV = [
-  { to: '/faculty/courses',   label: '📚 My Courses' },
-  { to: '/faculty/offerings', label: '🗂 My Offerings' },
+  { to: '/faculty/courses',      label: '📚 My Courses' },
+  { to: '/faculty/open-courses', label: '🗂 Open Courses' },
 ];
 
 export default function FacultyLayout({ children }) {
