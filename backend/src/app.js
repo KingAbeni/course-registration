@@ -22,9 +22,11 @@ app.get('/api/health', (req, res) => {
 // Epic 2 — Authentication (UCRP-3, UCRP-4, UCRP-5)
 app.use('/api/auth', require('./routes/auth'));
 
+// Epic 3 — Student Module (UCRP-6, UCRP-7, UCRP-8, UCRP-9)
+app.use('/api/courses',       require('./routes/courses'));
+app.use('/api/registrations', require('./routes/registrations'));
+
 // Routes added per epic:
-// app.use('/api/courses', require('./routes/courses'));
-// app.use('/api/registrations', require('./routes/registrations'));
 // app.use('/api/faculty', require('./routes/faculty'));
 // app.use('/api/advisor', require('./routes/advisor'));
 // app.use('/api/admin', require('./routes/admin'));

@@ -5,12 +5,15 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
+import StudentLayout from './components/StudentLayout';
+import Courses from './pages/student/Courses';
+import MyRegistrations from './pages/student/MyRegistrations';
+import Timetable from './pages/student/Timetable';
 
-// Dashboards added per epic — placeholders for now
 const Placeholder = ({ label }) => (
   <div style={{ padding: '2rem', fontFamily: 'sans-serif' }}>
     <h2>{label}</h2>
-    <p>This dashboard is coming in the next sprint.</p>
+    <p>Coming in the next sprint.</p>
   </div>
 );
 
@@ -24,10 +27,25 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password"  element={<ResetPassword />} />
 
-        {/* Student — UCRP-6..9 */}
-        <Route path="/student/*" element={
+        {/* Student — UCRP-6, 7, 8, 9 */}
+        <Route path="/student" element={
           <ProtectedRoute roles={['student']}>
-            <Placeholder label="Student Dashboard" />
+            <Navigate to="/student/courses" replace />
+          </ProtectedRoute>
+        } />
+        <Route path="/student/courses" element={
+          <ProtectedRoute roles={['student']}>
+            <StudentLayout><Courses /></StudentLayout>
+          </ProtectedRoute>
+        } />
+        <Route path="/student/registrations" element={
+          <ProtectedRoute roles={['student']}>
+            <StudentLayout><MyRegistrations /></StudentLayout>
+          </ProtectedRoute>
+        } />
+        <Route path="/student/timetable" element={
+          <ProtectedRoute roles={['student']}>
+            <StudentLayout><Timetable /></StudentLayout>
           </ProtectedRoute>
         } />
 

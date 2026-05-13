@@ -5,10 +5,10 @@ import api from '../services/api';
 import styles from './Auth.module.css';
 
 const ROLE_HOME = {
-  student: '/student/dashboard',
-  faculty: '/faculty/dashboard',
-  advisor: '/advisor/dashboard',
-  admin:   '/admin/dashboard',
+  student: '/student/courses',
+  faculty: '/faculty',
+  advisor: '/advisor',
+  admin:   '/admin',
 };
 
 export default function Register() {
