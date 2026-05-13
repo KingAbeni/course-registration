@@ -9,6 +9,9 @@ import StudentLayout from './components/StudentLayout';
 import Courses from './pages/student/Courses';
 import MyRegistrations from './pages/student/MyRegistrations';
 import Timetable from './pages/student/Timetable';
+import FacultyLayout from './components/FacultyLayout';
+import MyCourses from './pages/faculty/MyCourses';
+import MyOfferings from './pages/faculty/MyOfferings';
 
 const Placeholder = ({ label }) => (
   <div style={{ padding: '2rem', fontFamily: 'sans-serif' }}>
@@ -49,10 +52,20 @@ export default function App() {
           </ProtectedRoute>
         } />
 
-        {/* Faculty — UCRP-10..12 */}
-        <Route path="/faculty/*" element={
-          <ProtectedRoute roles={['faculty']}>
-            <Placeholder label="Faculty Dashboard" />
+        {/* Faculty — UCRP-10, 11, 12, 17, 18 */}
+        <Route path="/faculty" element={
+          <ProtectedRoute roles={['faculty','admin']}>
+            <Navigate to="/faculty/courses" replace />
+          </ProtectedRoute>
+        } />
+        <Route path="/faculty/courses" element={
+          <ProtectedRoute roles={['faculty','admin']}>
+            <FacultyLayout><MyCourses /></FacultyLayout>
+          </ProtectedRoute>
+        } />
+        <Route path="/faculty/offerings" element={
+          <ProtectedRoute roles={['faculty','admin']}>
+            <FacultyLayout><MyOfferings /></FacultyLayout>
           </ProtectedRoute>
         } />
 

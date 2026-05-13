@@ -26,8 +26,10 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/courses',       require('./routes/courses'));
 app.use('/api/registrations', require('./routes/registrations'));
 
+// Epic 4 — Faculty Module (UCRP-10, 11, 12, 17, 18)
+app.use('/api/faculty', require('./routes/faculty'));
+
 // Routes added per epic:
-// app.use('/api/faculty', require('./routes/faculty'));
 // app.use('/api/advisor', require('./routes/advisor'));
 // app.use('/api/admin', require('./routes/admin'));
 
