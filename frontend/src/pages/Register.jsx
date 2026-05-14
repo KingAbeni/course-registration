@@ -6,9 +6,9 @@ import styles from './Auth.module.css';
 
 const ROLE_HOME = {
   student: '/student/courses',
-  faculty: '/faculty',
-  advisor: '/advisor',
-  admin:   '/admin',
+  faculty: '/faculty/courses',
+  advisor: '/advisor/approvals',
+  admin:   '/admin/dashboard',
 };
 
 export default function Register() {

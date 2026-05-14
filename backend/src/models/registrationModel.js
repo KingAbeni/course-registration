@@ -47,14 +47,28 @@ const getConflictingSchedules = async (studentId, offeringId) => {
   return rows;
 };
 
-const create = async (studentId, offeringId) => {
-  const { rows } = await pool.query(
+const create = async (studentId, offeringId, client = pool) => {
+  const { rows } = await client.query(
     `INSERT INTO registrations (student_id, offering_id, status)
      VALUES ($1, $2, 'pending')
      RETURNING *`,
     [studentId, offeringId]
   );
   return rows[0];
+};
+
+// Atomic: increments only if a seat is free. Returns the offering row or null if full.
+const claimSeat = async (offeringId, client) => {
+  const { rows } = await client.query(
+    `UPDATE course_offerings
+     SET current_enrollment = current_enrollment + 1
+     WHERE id = $1
+       AND current_enrollment < max_enrollment
+       AND status = 'active'
+     RETURNING id, current_enrollment, max_enrollment`,
+    [offeringId]
+  );
+  return rows[0] || null;
 };
 
 const incrementEnrollment = async (offeringId, client = pool) => {
@@ -147,6 +161,7 @@ module.exports = {
   getMissingPrerequisites,
   getConflictingSchedules,
   create,
+  claimSeat,
   incrementEnrollment,
   decrementEnrollment,
   getMyRegistrations,

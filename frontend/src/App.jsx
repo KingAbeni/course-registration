@@ -12,6 +12,13 @@ import Timetable from './pages/student/Timetable';
 import FacultyLayout from './components/FacultyLayout';
 import MyCourses from './pages/faculty/MyCourses';
 import MyOfferings from './pages/faculty/MyOfferings';
+import AdvisorLayout from './components/AdvisorLayout';
+import PendingApprovals from './pages/advisor/PendingApprovals';
+import MyStudents from './pages/advisor/MyStudents';
+import AdminLayout from './components/AdminLayout';
+import AdminDashboard from './pages/admin/Dashboard';
+import AdminUsers from './pages/admin/Users';
+import AdminAssignments from './pages/admin/Assignments';
 
 const Placeholder = ({ label }) => (
   <div style={{ padding: '2rem', fontFamily: 'sans-serif' }}>
@@ -53,19 +60,28 @@ export default function App() {
           <Route path="open-courses" element={<MyOfferings />} />
         </Route>
 
-        {/* Advisor — UCRP-13..14 */}
-        <Route path="/advisor/*" element={
+        {/* Advisor — UCRP-13, 14 */}
+        <Route path="/advisor" element={
           <ProtectedRoute roles={['advisor']}>
-            <Placeholder label="Advisor Dashboard" />
+            <AdvisorLayout><Outlet /></AdvisorLayout>
           </ProtectedRoute>
-        } />
+        }>
+          <Route index element={<Navigate to="approvals" replace />} />
+          <Route path="approvals" element={<PendingApprovals />} />
+          <Route path="students"  element={<MyStudents />} />
+        </Route>
 
-        {/* Admin — UCRP-15..16 */}
-        <Route path="/admin/*" element={
+        {/* Admin — UCRP-15, 16 */}
+        <Route path="/admin" element={
           <ProtectedRoute roles={['admin']}>
-            <Placeholder label="Admin Dashboard" />
+            <AdminLayout><Outlet /></AdminLayout>
           </ProtectedRoute>
-        } />
+        }>
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard"   element={<AdminDashboard />} />
+          <Route path="users"       element={<AdminUsers />} />
+          <Route path="assignments" element={<AdminAssignments />} />
+        </Route>
 
         <Route path="/unauthorized" element={
           <div style={{ padding: '2rem', fontFamily: 'sans-serif' }}>

@@ -1,0 +1,127 @@
+const pool = require('../config/db');
+
+// ── Users ─────────────────────────────────────────────────────────────────────
+
+const getUsers = async ({ role, search, isActive } = {}) => {
+  const { rows } = await pool.query(
+    `SELECT
+       u.id, u.name, u.email, u.role, u.is_active, u.created_at,
+       COUNT(r.id) AS registration_count
+     FROM users u
+     LEFT JOIN registrations r ON r.student_id = u.id
+     WHERE ($1::text IS NULL OR u.role::text = $1)
+       AND ($2::text IS NULL
+            OR u.name  ILIKE '%' || $2 || '%'
+            OR u.email ILIKE '%' || $2 || '%')
+       AND ($3::boolean IS NULL OR u.is_active = $3)
+     GROUP BY u.id
+     ORDER BY u.created_at DESC`,
+    [role || null, search || null, isActive ?? null]
+  );
+  return rows;
+};
+
+const getUserById = async (id) => {
+  const { rows } = await pool.query(
+    `SELECT id, name, email, role, is_active, created_at FROM users WHERE id = $1`,
+    [id]
+  );
+  return rows[0] || null;
+};
+
+const updateUser = async (id, { name, role, is_active }) => {
+  const { rows } = await pool.query(
+    `UPDATE users
+     SET name      = COALESCE($2, name),
+         role      = COALESCE($3, role),
+         is_active = COALESCE($4, is_active)
+     WHERE id = $1
+     RETURNING id, name, email, role, is_active`,
+    [id, name || null, role || null, is_active ?? null]
+  );
+  return rows[0] || null;
+};
+
+// ── Statistics (UCRP-16) ──────────────────────────────────────────────────────
+
+const getStats = async () => {
+  const [users, registrations, topCourses, recentActivity] = await Promise.all([
+    // users by role
+    pool.query(
+      `SELECT role, COUNT(*) AS count,
+              COUNT(*) FILTER (WHERE is_active = TRUE) AS active
+       FROM users GROUP BY role ORDER BY role`
+    ),
+    // registrations by status
+    pool.query(
+      `SELECT status, COUNT(*) AS count FROM registrations GROUP BY status ORDER BY status`
+    ),
+    // top 5 most enrolled courses
+    pool.query(
+      `SELECT c.code, c.name, co.semester, co.academic_year,
+              co.current_enrollment, co.max_enrollment
+       FROM course_offerings co
+       JOIN courses c ON c.id = co.course_id
+       WHERE co.status = 'active'
+       ORDER BY co.current_enrollment DESC
+       LIMIT 5`
+    ),
+    // last 10 registration actions
+    pool.query(
+      `SELECT r.id, r.status, r.registered_at, r.updated_at,
+              u.name AS student, c.code, c.name AS course
+       FROM registrations r
+       JOIN users u ON u.id = r.student_id
+       JOIN course_offerings co ON co.id = r.offering_id
+       JOIN courses c ON c.id = co.course_id
+       ORDER BY r.updated_at DESC
+       LIMIT 10`
+    ),
+  ]);
+
+  return {
+    users:          users.rows,
+    registrations:  registrations.rows,
+    top_courses:    topCourses.rows,
+    recent_activity: recentActivity.rows,
+  };
+};
+
+// ── Advisor-student assignments (admin manages) ───────────────────────────────
+
+const getAdvisors = async () => {
+  const { rows } = await pool.query(
+    `SELECT u.id, u.name, u.email,
+            COUNT(ads.student_id) AS student_count
+     FROM users u
+     LEFT JOIN advisor_students ads ON ads.advisor_id = u.id
+     WHERE u.role = 'advisor' AND u.is_active = TRUE
+     GROUP BY u.id
+     ORDER BY u.name`
+  );
+  return rows;
+};
+
+const getUnassignedStudents = async () => {
+  const { rows } = await pool.query(
+    `SELECT u.id, u.name, u.email
+     FROM users u
+     WHERE u.role = 'student' AND u.is_active = TRUE
+       AND u.id NOT IN (SELECT student_id FROM advisor_students)
+     ORDER BY u.name`
+  );
+  return rows;
+};
+
+const assignStudentToAdvisor = async (advisorId, studentId) => {
+  await pool.query(
+    `INSERT INTO advisor_students (advisor_id, student_id)
+     VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    [advisorId, studentId]
+  );
+};
+
+module.exports = {
+  getUsers, getUserById, updateUser,
+  getStats, getAdvisors, getUnassignedStudents, assignStudentToAdvisor,
+};

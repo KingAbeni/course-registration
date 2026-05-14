@@ -1,0 +1,144 @@
+const bcrypt = require('bcryptjs');
+const { validationResult } = require('express-validator');
+const adminModel  = require('../models/adminModel');
+const userModel   = require('../models/userModel');
+
+// ── Users (UCRP-15) ───────────────────────────────────────────────────────────
+
+const getUsers = async (req, res) => {
+  try {
+    const { role, search, is_active } = req.query;
+    const isActive = is_active === 'true' ? true : is_active === 'false' ? false : undefined;
+    const users = await adminModel.getUsers({ role, search, isActive });
+    res.json({ users });
+  } catch (err) {
+    console.error('getUsers:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const getUser = async (req, res) => {
+  try {
+    const user = await adminModel.getUserById(Number(req.params.id));
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ user });
+  } catch (err) {
+    console.error('getUser:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const createUser = async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
+    const { name, email, password, role } = req.body;
+    const existing = await userModel.findByEmail(email);
+    if (existing) return res.status(409).json({ error: 'Email already registered' });
+
+    const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS) || 12;
+    const hashed = await bcrypt.hash(password, saltRounds);
+    const user = await userModel.create({ name, email, password: hashed, role });
+    res.status(201).json({ message: 'User created', user });
+  } catch (err) {
+    console.error('createUser:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const updateUser = async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
+    if (Number(req.params.id) === req.user.id)
+      return res.status(400).json({ error: 'You cannot modify your own account here' });
+
+    const user = await adminModel.updateUser(Number(req.params.id), req.body);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ message: 'User updated', user });
+  } catch (err) {
+    console.error('updateUser:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const deactivateUser = async (req, res) => {
+  try {
+    if (Number(req.params.id) === req.user.id)
+      return res.status(400).json({ error: 'You cannot deactivate your own account' });
+
+    const user = await adminModel.updateUser(Number(req.params.id), { is_active: false });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ message: 'User deactivated', user });
+  } catch (err) {
+    console.error('deactivateUser:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const reactivateUser = async (req, res) => {
+  try {
+    const user = await adminModel.updateUser(Number(req.params.id), { is_active: true });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ message: 'User reactivated', user });
+  } catch (err) {
+    console.error('reactivateUser:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+// ── Stats (UCRP-16) ───────────────────────────────────────────────────────────
+
+const getStats = async (req, res) => {
+  try {
+    const stats = await adminModel.getStats();
+    res.json({ stats });
+  } catch (err) {
+    console.error('getStats:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+// ── Advisor assignments ───────────────────────────────────────────────────────
+
+const getAdvisors = async (req, res) => {
+  try {
+    const advisors = await adminModel.getAdvisors();
+    res.json({ advisors });
+  } catch (err) {
+    console.error('getAdvisors:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const getUnassignedStudents = async (req, res) => {
+  try {
+    const students = await adminModel.getUnassignedStudents();
+    res.json({ students });
+  } catch (err) {
+    console.error('getUnassignedStudents:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const assignStudentToAdvisor = async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
+    await adminModel.assignStudentToAdvisor(
+      Number(req.body.advisor_id), Number(req.body.student_id)
+    );
+    res.json({ message: 'Student assigned to advisor' });
+  } catch (err) {
+    console.error('assignStudentToAdvisor:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+module.exports = {
+  getUsers, getUser, createUser, updateUser, deactivateUser, reactivateUser,
+  getStats, getAdvisors, getUnassignedStudents, assignStudentToAdvisor,
+};

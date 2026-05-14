@@ -1,4 +1,4 @@
-const { body, validationResult } = require('express-validator');
+const { validationResult } = require('express-validator');
 const courseModel       = require('../models/courseModel');
 const registrationModel = require('../models/registrationModel');
 const {
@@ -20,7 +20,7 @@ const register = async (req, res) => {
     if (!offering || offering.status !== 'active')
       return res.status(404).json({ error: 'Course offering not found or not active' });
 
-    // 2. capacity
+    // 2. fast-fail capacity check (not the enforcement — claimSeat below is atomic)
     if (offering.current_enrollment >= offering.max_enrollment)
       return res.status(409).json({ error: 'This offering is full' });
 
@@ -45,13 +45,19 @@ const register = async (req, res) => {
         conflicts: conflicts.map((c) => `${c.course_code} on ${c.day_of_week}`),
       });
 
-    // 6. create registration + increment enrollment (transaction)
+    // 6. atomically claim seat + create registration in one transaction
+    //    claimSeat uses UPDATE ... WHERE current_enrollment < max_enrollment
+    //    so concurrent requests cannot both succeed for the last seat
     const client = await pool.connect();
     let registration;
     try {
       await client.query('BEGIN');
-      registration = await registrationModel.create(studentId, offeringId);
-      await registrationModel.incrementEnrollment(offeringId, client);
+      const claimed = await registrationModel.claimSeat(offeringId, client);
+      if (!claimed) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'This offering is full' });
+      }
+      registration = await registrationModel.create(studentId, offeringId, client);
       await client.query('COMMIT');
     } catch (e) {
       await client.query('ROLLBACK');

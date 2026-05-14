@@ -29,9 +29,11 @@ app.use('/api/registrations', require('./routes/registrations'));
 // Epic 4 — Faculty Module (UCRP-10, 11, 12, 17, 18)
 app.use('/api/faculty', require('./routes/faculty'));
 
-// Routes added per epic:
-// app.use('/api/advisor', require('./routes/advisor'));
-// app.use('/api/admin', require('./routes/admin'));
+// Epic 5 — Advisor Module (UCRP-13, 14)
+app.use('/api/advisor', require('./routes/advisor'));
+
+// Epic 6 — Admin Module (UCRP-15, 16)
+app.use('/api/admin', require('./routes/admin'));
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Route not found' });
