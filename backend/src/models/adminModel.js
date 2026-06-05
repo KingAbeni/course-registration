@@ -6,15 +6,20 @@ const getUsers = async ({ role, search, isActive } = {}) => {
   const { rows } = await pool.query(
     `SELECT
        u.id, u.name, u.email, u.role, u.is_active, u.created_at,
+       u.department_id,
+       d.name  AS department_name,
+       sf.name AS faculty_name,
        COUNT(r.id) AS registration_count
      FROM users u
+     LEFT JOIN departments d ON d.id = u.department_id
+     LEFT JOIN school_faculties sf ON sf.id = d.school_faculty_id
      LEFT JOIN registrations r ON r.student_id = u.id
      WHERE ($1::text IS NULL OR u.role::text = $1)
        AND ($2::text IS NULL
             OR u.name  ILIKE '%' || $2 || '%'
             OR u.email ILIKE '%' || $2 || '%')
        AND ($3::boolean IS NULL OR u.is_active = $3)
-     GROUP BY u.id
+     GROUP BY u.id, d.name, sf.name
      ORDER BY u.created_at DESC`,
     [role || null, search || null, isActive ?? null]
   );
@@ -23,7 +28,8 @@ const getUsers = async ({ role, search, isActive } = {}) => {
 
 const getUserById = async (id) => {
   const { rows } = await pool.query(
-    `SELECT id, name, email, role, is_active, created_at FROM users WHERE id = $1`,
+    `SELECT id, name, email, role, department_id, is_active, created_at
+     FROM users WHERE id = $1`,
     [id]
   );
   return rows[0] || null;
@@ -36,8 +42,17 @@ const updateUser = async (id, { name, role, is_active }) => {
          role      = COALESCE($3, role),
          is_active = COALESCE($4, is_active)
      WHERE id = $1
-     RETURNING id, name, email, role, is_active`,
+     RETURNING id, name, email, role, department_id, is_active`,
     [id, name || null, role || null, is_active ?? null]
+  );
+  return rows[0] || null;
+};
+
+const setUserDepartment = async (userId, departmentId) => {
+  const { rows } = await pool.query(
+    `UPDATE users SET department_id = $2 WHERE id = $1
+     RETURNING id, name, email, role, department_id, is_active`,
+    [userId, departmentId || null]
   );
   return rows[0] || null;
 };
@@ -121,7 +136,89 @@ const assignStudentToAdvisor = async (advisorId, studentId) => {
   );
 };
 
+// ── School Faculties CRUD ─────────────────────────────────────────────────────
+
+const getSchoolFaculties = async () => {
+  const { rows } = await pool.query(
+    `SELECT sf.id, sf.name, sf.code,
+            COUNT(d.id) AS department_count
+     FROM school_faculties sf
+     LEFT JOIN departments d ON d.school_faculty_id = sf.id
+     GROUP BY sf.id
+     ORDER BY sf.name`
+  );
+  return rows;
+};
+
+const createSchoolFaculty = async ({ name, code }) => {
+  const { rows } = await pool.query(
+    `INSERT INTO school_faculties (name, code) VALUES ($1, $2) RETURNING *`,
+    [name, code.toUpperCase()]
+  );
+  return rows[0];
+};
+
+const updateSchoolFaculty = async (id, { name, code }) => {
+  const { rows } = await pool.query(
+    `UPDATE school_faculties
+     SET name = COALESCE($2, name),
+         code = COALESCE($3, code)
+     WHERE id = $1 RETURNING *`,
+    [id, name || null, code ? code.toUpperCase() : null]
+  );
+  return rows[0] || null;
+};
+
+const deleteSchoolFaculty = async (id) => {
+  const { rowCount } = await pool.query(
+    'DELETE FROM school_faculties WHERE id = $1', [id]
+  );
+  return rowCount > 0;
+};
+
+// ── Departments CRUD ─────────────────────────────────────────────────────────
+
+const getAdminDepartments = async () => {
+  const { rows } = await pool.query(
+    `SELECT d.id, d.name, d.code, d.school_faculty_id,
+            sf.name AS faculty_name
+     FROM departments d
+     LEFT JOIN school_faculties sf ON sf.id = d.school_faculty_id
+     ORDER BY sf.name NULLS LAST, d.name`
+  );
+  return rows;
+};
+
+const createDepartment = async ({ name, code, school_faculty_id }) => {
+  const { rows } = await pool.query(
+    `INSERT INTO departments (name, code, school_faculty_id) VALUES ($1, $2, $3) RETURNING *`,
+    [name, code.toUpperCase(), school_faculty_id]
+  );
+  return rows[0];
+};
+
+const updateDepartment = async (id, { name, code, school_faculty_id }) => {
+  const { rows } = await pool.query(
+    `UPDATE departments
+     SET name              = COALESCE($2, name),
+         code              = COALESCE($3, code),
+         school_faculty_id = COALESCE($4, school_faculty_id)
+     WHERE id = $1 RETURNING *`,
+    [id, name || null, code ? code.toUpperCase() : null, school_faculty_id || null]
+  );
+  return rows[0] || null;
+};
+
+const deleteDepartment = async (id) => {
+  const { rowCount } = await pool.query(
+    'DELETE FROM departments WHERE id = $1', [id]
+  );
+  return rowCount > 0;
+};
+
 module.exports = {
-  getUsers, getUserById, updateUser,
+  getUsers, getUserById, updateUser, setUserDepartment,
   getStats, getAdvisors, getUnassignedStudents, assignStudentToAdvisor,
+  getSchoolFaculties, createSchoolFaculty, updateSchoolFaculty, deleteSchoolFaculty,
+  getAdminDepartments, createDepartment, updateDepartment, deleteDepartment,
 };

@@ -7,7 +7,8 @@ const router = Router();
 const isFaculty = [authenticate, authorize('faculty', 'admin')];
 
 // ── Course catalog (read-only, any authenticated user) ────────────────────────
-router.get('/catalog', authenticate, ctrl.getAllCourses);
+router.get('/catalog',            authenticate,  ctrl.getAllCourses);
+router.get('/department-courses', ...isFaculty,  ctrl.getDepartmentCourses);
 
 // ── Faculty course management ─────────────────────────────────────────────────
 router.get('/courses',     ...isFaculty, ctrl.getMyCourses);
@@ -17,6 +18,7 @@ router.post('/courses', ...isFaculty, [
   body('code').trim().notEmpty().withMessage('Course code required'),
   body('name').trim().notEmpty().withMessage('Course name required'),
   body('credits').isInt({ min: 1 }).withMessage('Credits must be a positive integer'),
+  body('department_id').isInt({ min: 1 }).withMessage('Department is required'),
 ], ctrl.createCourse);
 
 router.put('/courses/:id', ...isFaculty, [

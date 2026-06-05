@@ -1,5 +1,15 @@
 const courseModel = require('../models/courseModel');
 
+const getSchoolFaculties = async (req, res) => {
+  try {
+    const faculties = await courseModel.getSchoolFaculties();
+    res.json({ faculties });
+  } catch (err) {
+    console.error('getSchoolFaculties error:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
 const getCourses = async (req, res) => {
   try {
     const { search, departmentId, semester } = req.query;
@@ -24,7 +34,8 @@ const getCourse = async (req, res) => {
 
 const getDepartments = async (req, res) => {
   try {
-    const departments = await courseModel.getDepartments();
+    const { schoolFacultyId } = req.query;
+    const departments = await courseModel.getDepartments(schoolFacultyId ? Number(schoolFacultyId) : null);
     res.json({ departments });
   } catch (err) {
     console.error('getDepartments error:', err);
@@ -32,4 +43,4 @@ const getDepartments = async (req, res) => {
   }
 };
 
-module.exports = { getCourses, getCourse, getDepartments };
+module.exports = { getCourses, getCourse, getDepartments, getSchoolFaculties };

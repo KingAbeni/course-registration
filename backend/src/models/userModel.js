@@ -10,18 +10,19 @@ const findByEmail = async (email) => {
 
 const findById = async (id) => {
   const { rows } = await pool.query(
-    'SELECT id, name, email, role, is_active, created_at FROM users WHERE id = $1',
+    `SELECT id, name, email, role, department_id, is_active, created_at
+     FROM users WHERE id = $1`,
     [id]
   );
   return rows[0] || null;
 };
 
-const create = async ({ name, email, password, role }) => {
+const create = async ({ name, email, password, role, departmentId }) => {
   const { rows } = await pool.query(
-    `INSERT INTO users (name, email, password, role)
-     VALUES ($1, $2, $3, $4)
-     RETURNING id, name, email, role, created_at`,
-    [name, email, password, role]
+    `INSERT INTO users (name, email, password, role, department_id)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id, name, email, role, department_id, created_at`,
+    [name, email, password, role, departmentId || null]
   );
   return rows[0];
 };

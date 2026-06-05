@@ -102,11 +102,25 @@ const getOfferingSchedules = async (offeringId) => {
   return rows;
 };
 
-const getDepartments = async () => {
+const getDepartments = async (schoolFacultyId) => {
   const { rows } = await pool.query(
-    'SELECT id, name, code FROM departments ORDER BY name'
+    `SELECT id, name, code, school_faculty_id
+     FROM departments
+     WHERE ($1::int IS NULL OR school_faculty_id = $1)
+     ORDER BY name`,
+    [schoolFacultyId || null]
   );
   return rows;
 };
 
-module.exports = { getAll, getById, getOfferingById, getOfferingSchedules, getDepartments };
+const getSchoolFaculties = async () => {
+  const { rows } = await pool.query(
+    'SELECT id, name, code FROM school_faculties ORDER BY name'
+  );
+  return rows;
+};
+
+module.exports = {
+  getAll, getById, getOfferingById, getOfferingSchedules,
+  getDepartments, getSchoolFaculties,
+};

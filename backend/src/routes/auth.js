@@ -15,6 +15,7 @@ router.post('/register', [
   body('email').isEmail().withMessage('Valid email required').normalizeEmail(),
   body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
   body('role').optional().isIn(['student', 'faculty', 'advisor', 'admin']).withMessage('Invalid role'),
+  body('department_id').optional().isInt({ min: 1 }).withMessage('Invalid department'),
 ], register);
 
 router.post('/forgot-password', [

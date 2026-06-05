@@ -138,7 +138,125 @@ const assignStudentToAdvisor = async (req, res) => {
   }
 };
 
+// ── User department assignment ────────────────────────────────────────────────
+
+const setUserDepartment = async (req, res) => {
+  try {
+    const { department_id } = req.body;
+    const user = await adminModel.setUserDepartment(
+      Number(req.params.id),
+      department_id ? Number(department_id) : null
+    );
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ message: 'Department updated', user });
+  } catch (err) {
+    console.error('setUserDepartment:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+// ── School Faculties ──────────────────────────────────────────────────────────
+
+const getSchoolFaculties = async (req, res) => {
+  try {
+    const faculties = await adminModel.getSchoolFaculties();
+    res.json({ faculties });
+  } catch (err) {
+    console.error('getSchoolFaculties:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const createSchoolFaculty = async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+    const faculty = await adminModel.createSchoolFaculty(req.body);
+    res.status(201).json({ message: 'Faculty created', faculty });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Name or code already exists' });
+    console.error('createSchoolFaculty:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const updateSchoolFaculty = async (req, res) => {
+  try {
+    const faculty = await adminModel.updateSchoolFaculty(Number(req.params.id), req.body);
+    if (!faculty) return res.status(404).json({ error: 'Faculty not found' });
+    res.json({ message: 'Faculty updated', faculty });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Name or code already exists' });
+    console.error('updateSchoolFaculty:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const deleteSchoolFaculty = async (req, res) => {
+  try {
+    const deleted = await adminModel.deleteSchoolFaculty(Number(req.params.id));
+    if (!deleted) return res.status(404).json({ error: 'Faculty not found' });
+    res.json({ message: 'Faculty deleted' });
+  } catch (err) {
+    if (err.code === '23503') return res.status(409).json({ error: 'Cannot delete — departments still reference this faculty' });
+    console.error('deleteSchoolFaculty:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+// ── Departments ───────────────────────────────────────────────────────────────
+
+const getDepartments = async (req, res) => {
+  try {
+    const departments = await adminModel.getAdminDepartments();
+    res.json({ departments });
+  } catch (err) {
+    console.error('getDepartments:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const createDepartment = async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+    const department = await adminModel.createDepartment(req.body);
+    res.status(201).json({ message: 'Department created', department });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Name or code already exists' });
+    console.error('createDepartment:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const updateDepartment = async (req, res) => {
+  try {
+    const department = await adminModel.updateDepartment(Number(req.params.id), req.body);
+    if (!department) return res.status(404).json({ error: 'Department not found' });
+    res.json({ message: 'Department updated', department });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Name or code already exists' });
+    console.error('updateDepartment:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+const deleteDepartment = async (req, res) => {
+  try {
+    const deleted = await adminModel.deleteDepartment(Number(req.params.id));
+    if (!deleted) return res.status(404).json({ error: 'Department not found' });
+    res.json({ message: 'Department deleted' });
+  } catch (err) {
+    if (err.code === '23503') return res.status(409).json({ error: 'Cannot delete — users or courses still reference this department' });
+    console.error('deleteDepartment:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
 module.exports = {
   getUsers, getUser, createUser, updateUser, deactivateUser, reactivateUser,
+  setUserDepartment,
   getStats, getAdvisors, getUnassignedStudents, assignStudentToAdvisor,
+  getSchoolFaculties, createSchoolFaculty, updateSchoolFaculty, deleteSchoolFaculty,
+  getDepartments, createDepartment, updateDepartment, deleteDepartment,
 };

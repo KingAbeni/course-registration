@@ -74,6 +74,17 @@ const getAllCourses = async (req, res) => {
   }
 };
 
+const getDepartmentCourses = async (req, res) => {
+  try {
+    const departmentId = req.user.department_id;
+    const courses = await facultyModel.getDepartmentCourses(departmentId);
+    res.json({ courses });
+  } catch (err) {
+    console.error('getDepartmentCourses:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
 // ── Prerequisites ─────────────────────────────────────────────────────────────
 
 const addPrerequisite = async (req, res) => {
@@ -245,7 +256,7 @@ const notifyEnrolledStudents = async (offeringId, offering, newSlot) => {
 };
 
 module.exports = {
-  createCourse, getMyCourses, getCourse, updateCourse, getAllCourses,
+  createCourse, getMyCourses, getCourse, updateCourse, getAllCourses, getDepartmentCourses,
   addPrerequisite, removePrerequisite,
   createOffering, getMyOfferings, updateOffering,
   addSchedule, deleteSchedule,

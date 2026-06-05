@@ -19,6 +19,9 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'OK', message: 'UCRP API is running', env: process.env.NODE_ENV });
 });
 
+// Public lookup endpoints (no auth — used by registration form)
+app.use('/api/public', require('./routes/public'));
+
 // Epic 2 — Authentication (UCRP-3, UCRP-4, UCRP-5)
 app.use('/api/auth', require('./routes/auth'));
 

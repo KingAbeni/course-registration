@@ -19,6 +19,7 @@ import AdminLayout from './components/AdminLayout';
 import AdminDashboard from './pages/admin/Dashboard';
 import AdminUsers from './pages/admin/Users';
 import AdminAssignments from './pages/admin/Assignments';
+import AdminStructure from './pages/admin/Structure';
 
 const Placeholder = ({ label }) => (
   <div style={{ padding: '2rem', fontFamily: 'sans-serif' }}>
@@ -81,6 +82,7 @@ export default function App() {
           <Route path="dashboard"   element={<AdminDashboard />} />
           <Route path="users"       element={<AdminUsers />} />
           <Route path="assignments" element={<AdminAssignments />} />
+          <Route path="structure"   element={<AdminStructure />} />
         </Route>
 
         <Route path="/unauthorized" element={

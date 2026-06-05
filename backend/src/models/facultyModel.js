@@ -200,6 +200,33 @@ const deleteSchedule = async (scheduleId, facultyId) => {
   return rows[0] || null;
 };
 
+// ── Department catalog (all courses in a department) ─────────────────────────
+
+const getDepartmentCourses = async (departmentId) => {
+  if (!departmentId) return [];
+  const { rows } = await pool.query(
+    `SELECT
+       c.id, c.code, c.name, c.description, c.credits, c.created_by,
+       d.name AS department,
+       COALESCE(
+         json_agg(DISTINCT jsonb_build_object(
+           'id', pr.id, 'code', pr.code, 'name', pr.name
+         )) FILTER (WHERE pr.id IS NOT NULL), '[]'::json
+       ) AS prerequisites,
+       COUNT(DISTINCT co.id) AS offering_count
+     FROM courses c
+     LEFT JOIN departments d ON d.id = c.department_id
+     LEFT JOIN course_prerequisites cp ON cp.course_id = c.id
+     LEFT JOIN courses pr ON pr.id = cp.prerequisite_id
+     LEFT JOIN course_offerings co ON co.course_id = c.id
+     WHERE c.department_id = $1
+     GROUP BY c.id, d.name
+     ORDER BY c.code`,
+    [departmentId]
+  );
+  return rows;
+};
+
 // ── Catalog (for prereq picker) ───────────────────────────────────────────────
 
 const getAllCourses = async () => {
@@ -214,5 +241,5 @@ module.exports = {
   addPrerequisite, removePrerequisite,
   createOffering, getMyOfferings, getOfferingForFaculty, updateOffering,
   checkRoomConflict, addSchedule, deleteSchedule,
-  getAllCourses,
+  getAllCourses, getDepartmentCourses,
 };

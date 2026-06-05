@@ -6,6 +6,7 @@ const ROLES = ['student','faculty','advisor','admin'];
 
 export default function Users() {
   const [users,    setUsers]    = useState([]);
+  const [depts,    setDepts]    = useState([]);
   const [loading,  setLoading]  = useState(true);
   const [search,   setSearch]   = useState('');
   const [roleF,    setRoleF]    = useState('');
@@ -22,11 +23,15 @@ export default function Users() {
     setLoading(true);
     try {
       const params = {};
-      if (search) params.search    = search;
-      if (roleF)  params.role      = roleF;
+      if (search)     params.search    = search;
+      if (roleF)      params.role      = roleF;
       if (activeF !== '') params.is_active = activeF;
-      const { data } = await api.get('/admin/users', { params });
+      const [{ data }, { data: dData }] = await Promise.all([
+        api.get('/admin/users', { params }),
+        api.get('/admin/departments'),
+      ]);
       setUsers(data.users);
+      setDepts(dData.departments);
     } catch { showToast('Failed to load users','error'); }
     finally { setLoading(false); }
   }, [search, roleF, activeF]);
@@ -50,6 +55,18 @@ export default function Users() {
     try {
       await api.put(`/admin/users/${id}`, { role });
       showToast('Role updated');
+      load();
+    } catch (err) { showToast(err.response?.data?.error||'Failed','error'); }
+    finally { setActing(null); }
+  };
+
+  const handleDeptChange = async (id, department_id) => {
+    setActing(id);
+    try {
+      await api.patch(`/admin/users/${id}/department`, {
+        department_id: department_id ? Number(department_id) : null,
+      });
+      showToast('Department updated');
       load();
     } catch (err) { showToast(err.response?.data?.error||'Failed','error'); }
     finally { setActing(null); }
@@ -128,7 +145,14 @@ export default function Users() {
        users.length === 0 ? <p className={styles.empty}>No users found.</p> : (
         <table className={styles.table}>
           <thead>
-            <tr><th>Name</th><th>Email</th><th>Role</th><th>Registrations</th><th>Status</th><th>Actions</th></tr>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Department</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
           </thead>
           <tbody>
             {users.map(u => (
@@ -142,7 +166,22 @@ export default function Users() {
                     {ROLES.map(r=><option key={r}>{r}</option>)}
                   </select>
                 </td>
-                <td>{u.registration_count}</td>
+                <td>
+                  <select
+                    className={styles.roleSelect}
+                    style={{ minWidth: '160px' }}
+                    value={u.department_id || ''}
+                    disabled={acting === u.id}
+                    onChange={e => handleDeptChange(u.id, e.target.value)}
+                  >
+                    <option value="">— None —</option>
+                    {depts.map(d => (
+                      <option key={d.id} value={d.id}>
+                        {d.faculty_name ? `${d.faculty_name} › ` : ''}{d.name}
+                      </option>
+                    ))}
+                  </select>
+                </td>
                 <td>
                   <span className={`${styles.badge} ${u.is_active?styles.badgeActive:styles.badgeInactive}`}>
                     {u.is_active?'Active':'Inactive'}

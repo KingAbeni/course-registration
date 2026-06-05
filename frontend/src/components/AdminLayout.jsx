@@ -3,8 +3,9 @@ import { useAuth } from '../context/AuthContext';
 import styles from './AdminLayout.module.css';
 
 const NAV = [
-  { to: '/admin/dashboard', label: '📊 Dashboard' },
-  { to: '/admin/users',     label: '👤 Users' },
+  { to: '/admin/dashboard',  label: '📊 Dashboard' },
+  { to: '/admin/users',      label: '👤 Users' },
+  { to: '/admin/structure',  label: '🏛️ Faculties & Depts' },
   { to: '/admin/assignments', label: '🔗 Assignments' },
 ];
 

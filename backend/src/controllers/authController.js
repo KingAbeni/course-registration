@@ -8,7 +8,8 @@ const { sendPasswordReset } = require('../services/emailService');
 
 const generateToken = (user) =>
   jwt.sign(
-    { id: user.id, name: user.name, email: user.email, role: user.role },
+    { id: user.id, name: user.name, email: user.email, role: user.role,
+      department_id: user.department_id || null },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN }
   );
@@ -26,7 +27,7 @@ const login = async (req, res) => {
     if (!match) return res.status(401).json({ error: 'Invalid credentials' });
 
     const token = generateToken(user);
-    res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+    res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role, department_id: user.department_id || null } });
   } catch (err) {
     console.error('login error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -38,16 +39,23 @@ const register = async (req, res) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
 
-    const { name, email, password, role } = req.body;
+    const { name, email, password, role, department_id } = req.body;
     const existing = await userModel.findByEmail(email);
     if (existing) return res.status(409).json({ error: 'Email already registered' });
 
     const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS) || 12;
     const hashed = await bcrypt.hash(password, saltRounds);
-    const user = await userModel.create({ name, email, password: hashed, role: role || 'student' });
+    const user = await userModel.create({
+      name, email, password: hashed,
+      role: role || 'student',
+      departmentId: department_id || null,
+    });
 
     const token = generateToken(user);
-    res.status(201).json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+    res.status(201).json({
+      token,
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, department_id: user.department_id },
+    });
   } catch (err) {
     console.error('register error:', err);
     res.status(500).json({ error: 'Server error' });
