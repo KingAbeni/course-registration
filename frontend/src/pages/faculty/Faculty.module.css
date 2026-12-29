@@ -38,6 +38,7 @@
 .card { background:#fff; border-radius:10px; border:1px solid #e5e7eb; box-shadow:0 1px 4px rgba(0,0,0,.06); overflow:hidden; }
 .cardTop { display:flex; justify-content:space-between; align-items:center; padding:1rem 1.25rem; cursor:pointer; }
 .cardTop:hover { background:#f9fafb; }
+.cardTop:focus-visible { outline:2px solid #1e3a5f; outline-offset:-2px; }
 .cardRight { display:flex; align-items:center; gap:.75rem; }
 .cardBody  { padding:1rem 1.25rem 1.25rem; border-top:1px solid #f3f4f6; }
 .chevron   { color:#9ca3af; font-size:.75rem; }

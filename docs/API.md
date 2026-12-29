@@ -36,6 +36,8 @@ Authorization: Bearer <token>
 
 Tokens are issued on `/auth/login` and `/auth/register`. They expire after 7 days (configurable via `JWT_EXPIRES_IN` in `.env`).
 
+The account's status, role and department are read from the database on every request, so deactivating a user or changing their role takes effect immediately. Resetting a password also ends all of the user's open sessions.
+
 ---
 
 ## Error Formats
@@ -78,6 +80,22 @@ Tokens are issued on `/auth/login` and `/auth/register`. They expire after 7 day
 }
 ```
 
+**Teacher conflict error** (409)
+```json
+{
+  "error": "You already teach another class at that time",
+  "conflicts": ["you teach CS101 on Monday 09:00:00–10:30:00"]
+}
+```
+
+**Student clash error** (409) — send the request again with `"allow_clashes": true` to go ahead anyway
+```json
+{
+  "error": "2 enrolled students have another class at that time",
+  "clashing_students": 2
+}
+```
+
 ---
 
 ## Status Codes
@@ -87,11 +105,12 @@ Tokens are issued on `/auth/login` and `/auth/register`. They expire after 7 day
 | `200` | OK |
 | `201` | Created |
 | `400` | Validation error or bad request |
-| `401` | Missing or invalid JWT |
+| `401` | Missing or invalid JWT, deactivated account, or a session ended by a password reset |
 | `403` | Authenticated but wrong role |
 | `404` | Resource not found |
-| `409` | Conflict (duplicate, full capacity, room clash) |
+| `409` | Conflict (duplicate, full capacity, timetable clash, class cancelled or completed) |
 | `422` | Business rule violation (prereqs, schedule conflict) |
+| `429` | Too many attempts |
 | `500` | Server error |
 
 ---
@@ -115,24 +134,24 @@ Public — no token required.
 ## Auth — `UCRP-3, 4, 5`
 
 ### `POST /api/auth/register`
-Creates a new user account.
+Creates a new student account. Staff accounts are created by an admin (`POST /api/admin/users`) or with `npm run create-admin`.
 
 **Body**
 ```json
 {
   "name":     "Alice Mensah",
   "email":    "alice@university.edu",
-  "password": "secret123",
-  "role":     "student"
+  "password": "secret123"
 }
 ```
 
 | Field | Required | Rules |
 |-------|----------|-------|
-| `name` | ✅ | Non-empty string |
+| `name` | ✅ | Up to 120 characters |
 | `email` | ✅ | Valid email format |
 | `password` | ✅ | Min 6 characters |
-| `role` | ❌ | `student` \| `faculty` \| `advisor` \| `admin` (default: `student`) |
+| `role` | ❌ | Only `student` is accepted |
+| `department_id` | ❌ | Valid department ID |
 
 **Response `201`**
 ```json
@@ -142,7 +161,7 @@ Creates a new user account.
 }
 ```
 
-**Errors:** `400` validation · `409` email already registered
+**Errors:** `400` validation · `404` department not found · `409` email already registered
 
 ---
 
@@ -162,7 +181,9 @@ Authenticates a user and returns a JWT.
 }
 ```
 
-**Errors:** `401` invalid credentials · `401` deactivated account
+**Errors:** `401` invalid credentials · `401` deactivated account · `429` within 15 minutes, 10 failed sign-ins for one account or 300 in total, counted per IP address
+
+The counts are kept in memory: they start again when the server restarts, and each server process has its own.
 
 ---
 
@@ -192,7 +213,7 @@ Returns the authenticated user's profile.
 ### `POST /api/auth/forgot-password`
 Generates a reset token and sends it by email.  
 Always returns `200` — prevents email enumeration.  
-In `development` mode the token is returned in the response body for testing.
+The email is sent when `NODE_ENV=production`. Otherwise it is printed to the backend console.
 
 **Body**
 ```json
@@ -202,16 +223,17 @@ In `development` mode the token is returned in the response body for testing.
 **Response `200`**
 ```json
 {
-  "message": "If that email exists, a reset link has been sent.",
-  "debug_token": "a3f9c2..."
+  "message": "If that email exists, a reset link has been sent."
 }
 ```
-> `debug_token` is only present when `NODE_ENV=development`.
+
+**Errors:** `429` more than 5 requests for one email within 15 minutes
 
 ---
 
 ### `POST /api/auth/reset-password`
-Consumes a reset token (expires in 1 hour, single-use) and sets a new password.
+Consumes a reset token (expires in 1 hour, single-use) and sets a new password.  
+Also ends the user's open sessions and uses up their other reset links.
 
 **Body**
 ```json
@@ -223,7 +245,7 @@ Consumes a reset token (expires in 1 hour, single-use) and sets a new password.
 { "message": "Password reset successfully" }
 ```
 
-**Errors:** `400` token invalid / expired / already used
+**Errors:** `400` token invalid / expired / already used · `400` password too short
 
 ---
 
@@ -240,7 +262,7 @@ Lists all courses with their active offerings and schedules.
 |-------|------|---------|
 | `search` | string | `?search=math` — matches name or code |
 | `departmentId` | integer | `?departmentId=3` |
-| `semester` | string | `?semester=Fall` |
+| `semester` | string | `?semester=Fall` — only courses with an active offering in it |
 
 **Response `200`**
 ```json
@@ -253,6 +275,7 @@ Lists all courses with their active offerings and schedules.
       "description": "...",
       "credits": 3,
       "department": "Computer Science",
+      "prerequisites": [{ "id": 4, "code": "MATH101", "name": "Calculus I" }],
       "offerings": [
         {
           "id": 5,
@@ -315,9 +338,11 @@ Access: **student only**
 The system validates in order:
 1. Offering exists and is `active`
 2. Enrollment capacity (atomic seat claim — race-condition safe)
-3. Not already registered for this offering
-4. All prerequisites completed (approved registrations)
-5. No timetable conflicts with existing pending/approved registrations
+3. Not already pending or approved for this offering (after a drop or rejection the student can register again)
+4. All prerequisites approved, in a class that is completed or runs in an earlier semester. A cancelled class does not count
+5. No timetable conflicts with pending/approved registrations for active classes in the same semester and year
+
+The student gets an email that the request arrived, and their advisor gets one that it is waiting.
 
 **Body**
 ```json
@@ -360,6 +385,7 @@ Access: **student only**
       "id": 12,
       "status": "pending",
       "registered_at": "2026-05-13T10:00:00.000Z",
+      "rejection_reason": null,
       "course_id": 1,
       "code": "CS101",
       "name": "Intro to CS",
@@ -367,6 +393,7 @@ Access: **student only**
       "offering_id": 5,
       "semester": "Fall",
       "academic_year": 2026,
+      "offering_status": "active",
       "faculty": "Dr. John Doe",
       "schedules": [
         { "day": "Monday", "start_time": "09:00:00", "end_time": "10:30:00", "room": "A101" }
@@ -376,12 +403,13 @@ Access: **student only**
 }
 ```
 
-> `status` values: `pending` · `approved` · `rejected` · `dropped`
+> `status` values: `pending` · `approved` · `rejected` · `dropped`  
+> `offering_status` values: `active` · `cancelled` · `completed`
 
 ---
 
 ### `GET /api/registrations/timetable`
-Returns the student's timetable (only `pending` and `approved` registrations).  
+Returns the student's timetable (only `pending` and `approved` registrations, without cancelled classes).  
 Access: **student only**
 
 **Response `200`**
@@ -420,7 +448,7 @@ Automatically decrements the offering's enrollment count.
 }
 ```
 
-**Errors:** `404` — registration not found, already dropped, or belongs to another student
+**Errors:** `404` — registration not found, already dropped, or belongs to another student · `409` — approved for a class that is completed
 
 ---
 
@@ -470,18 +498,18 @@ Creates a new course.
 
 | Field | Required | Rules |
 |-------|----------|-------|
-| `code` | ✅ | Unique, converted to uppercase |
-| `name` | ✅ | Non-empty |
+| `code` | ✅ | Unique, up to 20 characters, converted to uppercase |
+| `name` | ✅ | Up to 200 characters |
 | `credits` | ✅ | Integer ≥ 1 |
 | `description` | ❌ | Free text |
-| `department_id` | ❌ | Valid department ID |
+| `department_id` | ✅ | Valid department ID |
 
 **Response `201`**
 ```json
 { "message": "Course created", "course": { "id": 1, "code": "CS101", ... } }
 ```
 
-**Errors:** `409` — course code already exists
+**Errors:** `404` — department not found · `409` — course code already exists
 
 ---
 
@@ -503,7 +531,7 @@ Adds a prerequisite to a course.
 { "prerequisite_id": 1 }
 ```
 
-**Errors:** `400` — course cannot be its own prerequisite · `404` — prerequisite course not found
+**Errors:** `400` — course cannot be its own prerequisite · `404` — prerequisite course not found · `409` — that course already requires this one, directly or through other courses
 
 ---
 
@@ -518,12 +546,21 @@ Removes a prerequisite from a course.
 ---
 
 ### `GET /api/faculty/catalog`
-Lists all courses in the system (for prerequisite picker).  
+Lists all courses in the system (All Courses tab and prerequisite picker).  
 Access: any authenticated user.
 
 **Response `200`**
 ```json
-{ "courses": [{ "id": 1, "code": "CS101", "name": "Intro to CS", "credits": 3 }] }
+{
+  "courses": [
+    {
+      "id": 1, "code": "CS101", "name": "Intro to CS", "description": "...", "credits": 3,
+      "created_by": 2, "department": "Computer Science",
+      "offering_count": "2",
+      "prerequisites": []
+    }
+  ]
+}
 ```
 
 ---
@@ -569,7 +606,7 @@ Creates a new course offering. The faculty member must own the course.
 |-------|----------|-------|
 | `course_id` | ✅ | Must be a course you created |
 | `semester` | ✅ | `Fall` \| `Spring` \| `Summer` |
-| `academic_year` | ✅ | Integer ≥ 2000 |
+| `academic_year` | ✅ | Integer, 2000–2100 |
 | `max_enrollment` | ✅ | Integer ≥ 1 |
 
 **Response `201`**
@@ -589,11 +626,16 @@ Updates enrollment capacity or status of an offering.
 
 > `status` values: `active` · `cancelled` · `completed`
 
+- Cancelling emails the enrolled students. The class leaves their timetables, and requests for it can only be rejected.
+- Setting a class back to `active` checks its schedule slots again, as in `POST …/schedules` below, and emails the students if it was cancelled.
+
+**Errors:** `404` — offering not found or not yours · `409` — capacity below the current enrollment · `409` — a schedule slot is no longer free. `"allow_clashes": true` allows clashes for students
+
 ---
 
 ### `POST /api/faculty/offerings/:id/schedules`
-Adds a time slot to an offering.  
-Checks for room conflicts with other active offerings at the same time. `UCRP-18`
+Adds a time slot to an offering and emails the enrolled students.  
+Checks the active offerings at the same time in the same semester and year: the room and the teacher must be free, and enrolled students should not have another class. `UCRP-18`
 
 **Body**
 ```json
@@ -610,19 +652,20 @@ Checks for room conflicts with other active offerings at the same time. `UCRP-18
 | `day_of_week` | ✅ | `Monday`–`Saturday` |
 | `start_time` | ✅ | `HH:MM` format |
 | `end_time` | ✅ | `HH:MM` format, must be after start |
-| `room` | ❌ | If provided, room-conflict check runs |
+| `room` | ❌ | Up to 50 characters. If provided, room-conflict check runs (`a 101` is the same room as `A101`) |
+| `allow_clashes` | ❌ | `true` adds the slot even if enrolled students have another class then |
 
 **Response `201`**
 ```json
 { "message": "Schedule added", "schedule": { "id": 3, "day_of_week": "Monday", ... } }
 ```
 
-**Errors:** `409` — room conflict (lists the conflicting offering)
+**Errors:** `409` — room conflict (lists the conflicting offering) · `409` — you teach another class then (not checked for admins, who can open classes for several teachers) · `409` — enrolled students have another class then
 
 ---
 
 ### `DELETE /api/faculty/offerings/:id/schedules/:scheduleId`
-Removes a schedule slot. Faculty member must own the offering.
+Removes a schedule slot and emails the enrolled students. Faculty member must own the offering.
 
 **Response `200`**
 ```json
@@ -723,7 +766,7 @@ Lists all pending enrollment requests for the advisor's assigned students.
       "id": 12, "status": "pending", "registered_at": "...",
       "student_id": 3, "student_name": "Alice Mensah", "student_email": "alice@university.edu",
       "code": "CS101", "course_name": "Intro to CS",
-      "semester": "Fall", "academic_year": 2026,
+      "semester": "Fall", "academic_year": 2026, "offering_status": "active",
       "faculty": "Dr. John Doe",
       "schedules": [...]
     }
@@ -742,6 +785,7 @@ Returns the full approval history (all statuses) for the advisor's students.
   "approvals": [
     {
       "id": 12, "status": "approved", "registered_at": "...", "updated_at": "...",
+      "rejection_reason": null,
       "student_name": "Alice Mensah", "student_email": "...",
       "code": "CS101", "course_name": "Intro to CS",
       "semester": "Fall", "academic_year": 2026
@@ -761,13 +805,13 @@ Sends an approval confirmation email to the student.
 { "message": "Registration approved", "registration": { "id": 12, "status": "approved", ... } }
 ```
 
-**Errors:** `404` — registration not found, not pending, or student not assigned to you
+**Errors:** `404` — registration not found, not pending, or student not assigned to you · `409` — the class is cancelled or completed
 
 ---
 
 ### `PATCH /api/advisor/approvals/:id/reject`
-Rejects a pending registration with an optional reason.  
-Sends a rejection email to the student.
+Rejects a pending registration with an optional reason and frees its seat.  
+Sends a rejection email to the student, who also sees the reason under My Registrations (up to 500 characters).
 
 **Body** (optional)
 ```json
@@ -797,6 +841,8 @@ Lists all users with registration counts.
 | `search` | `?search=alice` — matches name or email |
 | `role` | `?role=student` |
 | `is_active` | `?is_active=true` or `?is_active=false` |
+| `limit` | `?limit=50` — users per page, up to 100. Without it, everyone is returned |
+| `page` | `?limit=50&page=2` |
 
 **Response `200`**
 ```json
@@ -808,9 +854,12 @@ Lists all users with registration counts.
       "registration_count": 4,
       "created_at": "2026-05-01T00:00:00.000Z"
     }
-  ]
+  ],
+  "total": 1
 }
 ```
+
+> `total` counts the users on all pages.
 
 ---
 
@@ -829,7 +878,7 @@ Creates a new user account (admin action).
 { "name": "Bob Smith", "email": "bob@university.edu", "password": "pass123", "role": "faculty" }
 ```
 
-**Errors:** `409` — email already registered · `400` — validation
+**Errors:** `409` — email already registered, also if that account is deactivated · `400` — validation
 
 ---
 
@@ -846,7 +895,7 @@ Updates a user's name, role, or active status.
 ---
 
 ### `PATCH /api/admin/users/:id/deactivate`
-Soft-deletes a user (sets `is_active = false`). Deactivated users cannot log in.
+Soft-deletes a user (sets `is_active = false`). Deactivated users cannot log in, and existing sessions stop working at once.
 
 **Errors:** `400` — cannot deactivate your own account
 
@@ -878,6 +927,7 @@ Returns system-wide registration statistics.
       { "status": "pending",  "count": "12" },
       { "status": "rejected", "count": "2"  }
     ],
+    "active_offerings": 14,
     "top_courses": [
       {
         "code": "CS101", "name": "Intro to CS",
@@ -914,7 +964,7 @@ Lists all active advisors with their assigned student count.
 ---
 
 ### `GET /api/admin/students/unassigned`
-Lists active students who have not been assigned to any advisor.
+Lists active students who have no active advisor, including those whose advisor was deactivated or changed role.
 
 **Response `200`**
 ```json
@@ -928,7 +978,7 @@ Lists active students who have not been assigned to any advisor.
 ---
 
 ### `POST /api/admin/assignments`
-Assigns a student to an advisor. Idempotent — calling it twice is safe.
+Assigns a student to an advisor and removes links to former advisors. Idempotent — calling it twice is safe.
 
 **Body**
 ```json
@@ -939,6 +989,8 @@ Assigns a student to an advisor. Idempotent — calling it twice is safe.
 ```json
 { "message": "Student assigned to advisor" }
 ```
+
+**Errors:** `404` — not an active advisor, or not an active student
 
 ---
 

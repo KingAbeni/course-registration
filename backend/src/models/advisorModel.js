@@ -40,6 +40,18 @@ const unassignStudent = async (advisorId, studentId) => {
   return rowCount > 0;
 };
 
+// The advisors who can act on a student's requests
+const getAdvisorsOf = async (studentId) => {
+  const { rows } = await pool.query(
+    `SELECT u.id, u.name, u.email
+     FROM advisor_students ads
+     JOIN users u ON u.id = ads.advisor_id
+     WHERE ads.student_id = $1 AND u.role = 'advisor' AND u.is_active = TRUE`,
+    [studentId]
+  );
+  return rows;
+};
+
 const isStudentAssigned = async (advisorId, studentId) => {
   const { rows } = await pool.query(
     `SELECT 1 FROM advisor_students
@@ -89,7 +101,7 @@ const getPendingApprovals = async (advisorId) => {
        r.id, r.status, r.registered_at,
        u.id AS student_id, u.name AS student_name, u.email AS student_email,
        c.code, c.name AS course_name, c.credits,
-       co.semester, co.academic_year,
+       co.semester, co.academic_year, co.status AS offering_status,
        f.name AS faculty,
        COALESCE(
          json_agg(json_build_object(
@@ -108,7 +120,7 @@ const getPendingApprovals = async (advisorId) => {
      LEFT JOIN users f ON f.id = co.faculty_id
      LEFT JOIN schedules s ON s.offering_id = co.id
      WHERE r.status = 'pending'
-     GROUP BY r.id, u.id, c.code, c.name, c.credits, co.semester, co.academic_year, f.name
+     GROUP BY r.id, u.id, c.code, c.name, c.credits, co.semester, co.academic_year, co.status, f.name
      ORDER BY r.registered_at ASC`,
     [advisorId]
   );
@@ -118,7 +130,7 @@ const getPendingApprovals = async (advisorId) => {
 const getAllApprovals = async (advisorId) => {
   const { rows } = await pool.query(
     `SELECT
-       r.id, r.status, r.registered_at, r.updated_at,
+       r.id, r.status, r.registered_at, r.updated_at, r.rejection_reason,
        u.name AS student_name, u.email AS student_email,
        c.code, c.name AS course_name,
        co.semester, co.academic_year
@@ -134,27 +146,30 @@ const getAllApprovals = async (advisorId) => {
   return rows;
 };
 
-const setRegistrationStatus = async (registrationId, advisorId, status) => {
-  // ensure the student belongs to this advisor
+const setRegistrationStatus = async (registrationId, advisorId, status, reason = null) => {
+  // ensure the student belongs to this advisor, and that a class they are approved
+  // for is still going ahead
   const { rows } = await pool.query(
     `UPDATE registrations r
-     SET status = $3
-     FROM advisor_students ads
+     SET status = $3, rejection_reason = $4
+     FROM advisor_students ads, course_offerings co
      WHERE r.id = $1
        AND r.student_id = ads.student_id
        AND ads.advisor_id = $2
        AND r.status = 'pending'
+       AND co.id = r.offering_id
+       AND ($3::registration_status = 'rejected' OR co.status = 'active')
      RETURNING r.*, (
        SELECT u.email FROM users u WHERE u.id = r.student_id
      ) AS student_email,
      (SELECT u.name FROM users u WHERE u.id = r.student_id) AS student_name`,
-    [registrationId, advisorId, status]
+    [registrationId, advisorId, status, reason]
   );
   return rows[0] || null;
 };
 
 module.exports = {
   getAssignedStudents, assignStudent, unassignStudent,
-  isStudentAssigned, getStudentHistory,
+  getAdvisorsOf, isStudentAssigned, getStudentHistory,
   getPendingApprovals, getAllApprovals, setRegistrationStatus,
 };

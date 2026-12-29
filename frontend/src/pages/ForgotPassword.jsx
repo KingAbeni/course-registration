@@ -34,8 +34,9 @@ export default function ForgotPassword() {
           {error   && <p className={styles.error}>{error}</p>}
           {message && <p className={styles.success}>{message}</p>}
 
-          <label className={styles.label}>Email</label>
+          <label className={styles.label} htmlFor="email">Email</label>
           <input
+            id="email"
             className={styles.input}
             type="email"
             value={email}

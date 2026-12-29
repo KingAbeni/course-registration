@@ -1,5 +1,5 @@
-import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { Routes, Route, Navigate, Outlet, Link } from 'react-router-dom';
+import { AuthProvider, useAuth, ROLE_HOME } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -27,6 +27,25 @@ const Placeholder = ({ label }) => (
     <p>Coming in the next sprint.</p>
   </div>
 );
+
+// Also where someone lands when an admin changes their role while they're signed in
+const AccessDenied = () => {
+  const { user } = useAuth();
+  return (
+    <div style={{ padding: '2rem', fontFamily: 'sans-serif' }}>
+      <h2>403 — Access Denied</h2>
+      <p>You do not have permission to view this page.</p>
+      <p><Link to={ROLE_HOME[user?.role] || '/login'}>Go to your home page</Link></p>
+    </div>
+  );
+};
+
+// For any other address, including the plain home address
+const Home = () => {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  return <Navigate to={ROLE_HOME[user?.role] || '/login'} replace />;
+};
 
 export default function App() {
   return (
@@ -85,14 +104,9 @@ export default function App() {
           <Route path="structure"   element={<AdminStructure />} />
         </Route>
 
-        <Route path="/unauthorized" element={
-          <div style={{ padding: '2rem', fontFamily: 'sans-serif' }}>
-            <h2>403 — Access Denied</h2>
-            <p>You do not have permission to view this page.</p>
-          </div>
-        } />
+        <Route path="/unauthorized" element={<AccessDenied />} />
 
-        <Route path="*" element={<Navigate to="/login" replace />} />
+        <Route path="*" element={<Home />} />
       </Routes>
     </AuthProvider>
   );

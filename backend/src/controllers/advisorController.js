@@ -1,5 +1,6 @@
 const { validationResult } = require('express-validator');
 const advisorModel = require('../models/advisorModel');
+const registrationModel = require('../models/registrationModel');
 const {
   sendRegistrationApproved,
   sendRegistrationRejected,
@@ -91,11 +92,17 @@ const getAllApprovals = async (req, res) => {
 
 const approve = async (req, res) => {
   try {
+    const registrationId = Number(req.params.id);
     const registration = await advisorModel.setRegistrationStatus(
-      Number(req.params.id), req.user.id, 'approved'
+      registrationId, req.user.id, 'approved'
     );
-    if (!registration)
+    if (!registration) {
+      const pending = (await advisorModel.getPendingApprovals(req.user.id))
+        .find((p) => p.id === registrationId && p.offering_status !== 'active');
+      if (pending)
+        return res.status(409).json({ error: `This class is ${pending.offering_status}, so the request can only be rejected` });
       return res.status(404).json({ error: 'Registration not found, not pending, or student not assigned to you' });
+    }
 
     const { rows } = await pool.query(
       `SELECT c.name AS course_name FROM registrations r
@@ -117,12 +124,18 @@ const approve = async (req, res) => {
 
 const reject = async (req, res) => {
   try {
-    const { reason } = req.body;
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
+    const reason = req.body.reason || null;
     const registration = await advisorModel.setRegistrationStatus(
-      Number(req.params.id), req.user.id, 'rejected'
+      Number(req.params.id), req.user.id, 'rejected', reason
     );
     if (!registration)
       return res.status(404).json({ error: 'Registration not found, not pending, or student not assigned to you' });
+
+    // give the seat back, same as when a student drops
+    await registrationModel.decrementEnrollment(registration.offering_id);
 
     const { rows } = await pool.query(
       `SELECT c.name AS course_name FROM registrations r

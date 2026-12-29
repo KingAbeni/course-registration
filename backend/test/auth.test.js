@@ -2,13 +2,17 @@ require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 const http = require('http');
 const app  = require('../src/app');
 const pool = require('../src/config/db');
+const { latestResetToken, cleanUp } = require('./helpers');
 
 const PORT   = 5099; // isolated test port
 const BASE   = `http://localhost:${PORT}/api`;
 let   server;
+let   failed = 0;
 let   token  = '';
+let   userId;
 let   resetToken = '';
-const TEST_EMAIL = `test_${Date.now()}@ucrp.test`;
+const TS         = Date.now();
+const TEST_EMAIL = `test_${TS}@ucrp.test`;
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -42,10 +46,10 @@ const req = (method, path, body, authToken) =>
 const line  = () => console.log('─'.repeat(64));
 const label = (title) => { line(); console.log(`  ${title}`); line(); };
 
-const print = (method, path, status, body) => {
-  const icon = status >= 200 && status < 300 ? '✅' : status === 400 ? '⚠️ ' : '❌';
-  console.log(`${icon}  ${method.padEnd(6)} /api${path}`);
-  console.log(`   Status : ${status}`);
+const print = (method, path, status, body, expected) => {
+  if (status !== expected) failed++;
+  console.log(`${status === expected ? '✅' : '❌'}  ${method.padEnd(6)} /api${path}`);
+  console.log(`   Status : ${status}${status === expected ? '' : ` (expected ${expected})`}`);
   console.log(`   Body   : ${JSON.stringify(body, null, 2).replace(/\n/g, '\n           ')}`);
   console.log();
 };
@@ -63,7 +67,7 @@ const run = async () => {
   label('1. Health Check');
   {
     const r = await req('GET', '/health');
-    print('GET', '/health', r.status, r.body);
+    print('GET', '/health', r.status, r.body, 200);
   }
 
   // ── 2. Register — success ──────────────────────────────────────
@@ -73,8 +77,9 @@ const run = async () => {
       name: 'Alice Mensah', email: TEST_EMAIL,
       password: 'password123', role: 'student',
     });
-    print('POST', '/auth/register', r.status, r.body);
+    print('POST', '/auth/register', r.status, r.body, 201);
     if (r.body.token) token = r.body.token;
+    userId = r.body.user?.id;
   }
 
   // ── 3. Register — duplicate email ─────────────────────────────
@@ -84,7 +89,7 @@ const run = async () => {
       name: 'Alice Again', email: TEST_EMAIL,
       password: 'password123', role: 'student',
     });
-    print('POST', '/auth/register', r.status, r.body);
+    print('POST', '/auth/register', r.status, r.body, 409);
   }
 
   // ── 4. Register — validation error ────────────────────────────
@@ -93,7 +98,7 @@ const run = async () => {
     const r = await req('POST', '/auth/register', {
       name: '', email: 'not-an-email', password: '123',
     });
-    print('POST', '/auth/register', r.status, r.body);
+    print('POST', '/auth/register', r.status, r.body, 400);
   }
 
   // ── 5. Login — success ────────────────────────────────────────
@@ -102,7 +107,7 @@ const run = async () => {
     const r = await req('POST', '/auth/login', {
       email: TEST_EMAIL, password: 'password123',
     });
-    print('POST', '/auth/login', r.status, r.body);
+    print('POST', '/auth/login', r.status, r.body, 200);
     if (r.body.token) token = r.body.token;
   }
 
@@ -112,7 +117,7 @@ const run = async () => {
     const r = await req('POST', '/auth/login', {
       email: TEST_EMAIL, password: 'wrongpass',
     });
-    print('POST', '/auth/login', r.status, r.body);
+    print('POST', '/auth/login', r.status, r.body, 401);
   }
 
   // ── 7. Login — unknown email ──────────────────────────────────
@@ -121,43 +126,43 @@ const run = async () => {
     const r = await req('POST', '/auth/login', {
       email: 'nobody@ucrp.test', password: 'password123',
     });
-    print('POST', '/auth/login', r.status, r.body);
+    print('POST', '/auth/login', r.status, r.body, 401);
   }
 
   // ── 8. GET /auth/me — with token ──────────────────────────────
   label('8. GET /auth/me — 200 authenticated');
   {
     const r = await req('GET', '/auth/me', null, token);
-    print('GET', '/auth/me', r.status, r.body);
+    print('GET', '/auth/me', r.status, r.body, 200);
   }
 
   // ── 9. GET /auth/me — no token ────────────────────────────────
   label('9. GET /auth/me — 401 no token');
   {
     const r = await req('GET', '/auth/me');
-    print('GET', '/auth/me', r.status, r.body);
+    print('GET', '/auth/me', r.status, r.body, 401);
   }
 
   // ── 10. GET /auth/me — bad token ──────────────────────────────
   label('10. GET /auth/me — 401 invalid token');
   {
     const r = await req('GET', '/auth/me', null, 'bad.token.here');
-    print('GET', '/auth/me', r.status, r.body);
+    print('GET', '/auth/me', r.status, r.body, 401);
   }
 
   // ── 11. Forgot password — known email ─────────────────────────
-  label('11. POST /auth/forgot-password — known email (returns debug token)');
+  label('11. POST /auth/forgot-password — known email');
   {
     const r = await req('POST', '/auth/forgot-password', { email: TEST_EMAIL });
-    print('POST', '/auth/forgot-password', r.status, r.body);
-    if (r.body.debug_token) resetToken = r.body.debug_token;
+    print('POST', '/auth/forgot-password', r.status, r.body, 200);
+    resetToken = await latestResetToken(userId);
   }
 
   // ── 12. Forgot password — unknown email ───────────────────────
   label('12. POST /auth/forgot-password — unknown email (same 200, anti-enumeration)');
   {
     const r = await req('POST', '/auth/forgot-password', { email: 'ghost@ucrp.test' });
-    print('POST', '/auth/forgot-password', r.status, r.body);
+    print('POST', '/auth/forgot-password', r.status, r.body, 200);
   }
 
   // ── 13. Reset password — success ──────────────────────────────
@@ -166,7 +171,7 @@ const run = async () => {
     const r = await req('POST', '/auth/reset-password', {
       token: resetToken, password: 'newpassword456',
     });
-    print('POST', '/auth/reset-password', r.status, r.body);
+    print('POST', '/auth/reset-password', r.status, r.body, 200);
   }
 
   // ── 14. Reset password — reuse same token ─────────────────────
@@ -175,7 +180,7 @@ const run = async () => {
     const r = await req('POST', '/auth/reset-password', {
       token: resetToken, password: 'anotherpass',
     });
-    print('POST', '/auth/reset-password', r.status, r.body);
+    print('POST', '/auth/reset-password', r.status, r.body, 400);
   }
 
   // ── 15. Login with new password ───────────────────────────────
@@ -184,32 +189,24 @@ const run = async () => {
     const r = await req('POST', '/auth/login', {
       email: TEST_EMAIL, password: 'newpassword456',
     });
-    print('POST', '/auth/login', r.status, r.body);
+    print('POST', '/auth/login', r.status, r.body, 200);
   }
 
   // ── 16. 404 unknown route ─────────────────────────────────────
   label('16. GET /api/unknown — 404');
   {
     const r = await req('GET', '/unknown');
-    print('GET', '/unknown', r.status, r.body);
+    print('GET', '/unknown', r.status, r.body, 404);
   }
 
-  // ── cleanup ───────────────────────────────────────────────────
-  await pool.query('DELETE FROM users WHERE email = $1', [TEST_EMAIL]);
-  console.log('🧹  Test user cleaned up\n');
-
   line();
-  console.log('  All transactions complete');
+  console.log(failed ? `  ${failed} of 16 steps failed` : '  All 16 steps passed');
   line();
   console.log();
-
-  server.close();
-  await pool.end();
+  if (failed > 0) process.exitCode = 1;
 };
 
-run().catch((err) => {
-  console.error('Test runner error:', err);
-  if (server) server.close();
-  pool.end();
-  process.exit(1);
-});
+run()
+  .finally(() => cleanUp(TS))
+  .catch((err) => { console.error('Test runner error:', err); process.exitCode = 1; })
+  .finally(() => { server?.close(); return pool.end(); });

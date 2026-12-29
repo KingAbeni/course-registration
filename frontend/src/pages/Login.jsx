@@ -1,19 +1,14 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useAuth, ROLE_HOME } from '../context/AuthContext';
 import api from '../services/api';
 import styles from './Auth.module.css';
-
-const ROLE_HOME = {
-  student: '/student/courses',
-  faculty: '/faculty/courses',
-  advisor: '/advisor/approvals',
-  admin:   '/admin/dashboard',
-};
 
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const justReset = searchParams.get('reset') === 'success';
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -27,7 +22,7 @@ export default function Login() {
     setError('');
     setLoading(true);
     try {
-      const { data } = await api.post('/auth/login', form);
+      const { data } = await api.post('/auth/login', form, { skipAuthRedirect: true });
       login(data.user, data.token);
       navigate(ROLE_HOME[data.user.role] || '/');
     } catch (err) {
@@ -45,9 +40,13 @@ export default function Login() {
 
         <form onSubmit={handleSubmit} className={styles.form}>
           {error && <p className={styles.error}>{error}</p>}
+          {justReset && !error && (
+            <p className={styles.success}>Your password has been changed. Sign in with the new one.</p>
+          )}
 
-          <label className={styles.label}>Email</label>
+          <label className={styles.label} htmlFor="email">Email</label>
           <input
+            id="email"
             className={styles.input}
             type="email"
             name="email"
@@ -58,9 +57,10 @@ export default function Login() {
             autoFocus
           />
 
-          <label className={styles.label}>Password</label>
+          <label className={styles.label} htmlFor="password">Password</label>
           <div className={styles.passwordWrapper}>
             <input
+              id="password"
               className={styles.input}
               type={showPassword ? 'text' : 'password'}
               name="password"

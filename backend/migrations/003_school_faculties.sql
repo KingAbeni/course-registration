@@ -21,12 +21,16 @@ ALTER TABLE users
   ADD COLUMN IF NOT EXISTS department_id INTEGER
     REFERENCES departments(id) ON DELETE SET NULL;
 
--- Seed school faculties
-INSERT INTO school_faculties (name, code) VALUES
+-- Seed school faculties, but only into an empty table. This file runs again on
+-- every migrate and must not bring back a faculty someone renamed or deleted.
+INSERT INTO school_faculties (name, code)
+SELECT seed.name, seed.code
+FROM (VALUES
   ('Faculty of Engineering',        'ENG'),
   ('Faculty of Science',            'SCI'),
   ('Faculty of Arts & Humanities',  'ARTS'),
   ('Faculty of Business',           'BUS'),
   ('Faculty of Medicine & Health',  'MED'),
   ('Faculty of Law',                'LAW')
-ON CONFLICT DO NOTHING;
+) AS seed(name, code)
+WHERE NOT EXISTS (SELECT 1 FROM school_faculties);

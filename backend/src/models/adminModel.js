@@ -2,8 +2,17 @@ const pool = require('../config/db');
 
 // ── Users ─────────────────────────────────────────────────────────────────────
 
-const getUsers = async ({ role, search, isActive } = {}) => {
-  const { rows } = await pool.query(
+const USER_FILTER = `
+     WHERE ($1::text IS NULL OR u.role::text = $1)
+       AND ($2::text IS NULL
+            OR u.name  ILIKE '%' || $2 || '%'
+            OR u.email ILIKE '%' || $2 || '%')
+       AND ($3::boolean IS NULL OR u.is_active = $3)`;
+
+// Without a limit this returns everyone. The total ignores the page.
+const getUsers = async ({ role, search, isActive, page = 1, limit = null } = {}) => {
+  const filter = [role || null, search || null, isActive ?? null];
+  const { rows: users } = await pool.query(
     `SELECT
        u.id, u.name, u.email, u.role, u.is_active, u.created_at,
        u.department_id,
@@ -14,16 +23,16 @@ const getUsers = async ({ role, search, isActive } = {}) => {
      LEFT JOIN departments d ON d.id = u.department_id
      LEFT JOIN school_faculties sf ON sf.id = d.school_faculty_id
      LEFT JOIN registrations r ON r.student_id = u.id
-     WHERE ($1::text IS NULL OR u.role::text = $1)
-       AND ($2::text IS NULL
-            OR u.name  ILIKE '%' || $2 || '%'
-            OR u.email ILIKE '%' || $2 || '%')
-       AND ($3::boolean IS NULL OR u.is_active = $3)
+     ${USER_FILTER}
      GROUP BY u.id, d.name, sf.name
-     ORDER BY u.created_at DESC`,
-    [role || null, search || null, isActive ?? null]
+     ORDER BY u.created_at DESC, u.id DESC
+     LIMIT $4 OFFSET $5`,
+    [...filter, limit, (page - 1) * (limit || 0)]
   );
-  return rows;
+  const { rows } = await pool.query(
+    `SELECT COUNT(*)::int AS total FROM users u ${USER_FILTER}`, filter
+  );
+  return { users, total: rows[0].total };
 };
 
 const getUserById = async (id) => {
@@ -60,7 +69,7 @@ const setUserDepartment = async (userId, departmentId) => {
 // ── Statistics (UCRP-16) ──────────────────────────────────────────────────────
 
 const getStats = async () => {
-  const [users, registrations, topCourses, recentActivity] = await Promise.all([
+  const [users, registrations, activeOfferings, topCourses, recentActivity] = await Promise.all([
     // users by role
     pool.query(
       `SELECT role, COUNT(*) AS count,
@@ -70,6 +79,9 @@ const getStats = async () => {
     // registrations by status
     pool.query(
       `SELECT status, COUNT(*) AS count FROM registrations GROUP BY status ORDER BY status`
+    ),
+    pool.query(
+      `SELECT COUNT(*)::int AS count FROM course_offerings WHERE status = 'active'`
     ),
     // top 5 most enrolled courses
     pool.query(
@@ -97,6 +109,7 @@ const getStats = async () => {
   return {
     users:          users.rows,
     registrations:  registrations.rows,
+    active_offerings: activeOfferings.rows[0].count,
     top_courses:    topCourses.rows,
     recent_activity: recentActivity.rows,
   };
@@ -117,20 +130,37 @@ const getAdvisors = async () => {
   return rows;
 };
 
+// Students nobody can approve for: no advisor, or only one who has since been
+// deactivated or moved to another role
 const getUnassignedStudents = async () => {
   const { rows } = await pool.query(
     `SELECT u.id, u.name, u.email
      FROM users u
      WHERE u.role = 'student' AND u.is_active = TRUE
-       AND u.id NOT IN (SELECT student_id FROM advisor_students)
+       AND NOT EXISTS (
+         SELECT 1 FROM advisor_students ads
+         JOIN users a ON a.id = ads.advisor_id
+         WHERE ads.student_id = u.id
+           AND a.role = 'advisor' AND a.is_active = TRUE
+       )
      ORDER BY u.name`
   );
   return rows;
 };
 
+// Also drops the student's link to a former advisor, so they don't end up with
+// two if that account is reactivated later
 const assignStudentToAdvisor = async (advisorId, studentId) => {
   await pool.query(
-    `INSERT INTO advisor_students (advisor_id, student_id)
+    `WITH former AS (
+       DELETE FROM advisor_students ads
+       USING users a
+       WHERE ads.student_id = $2
+         AND ads.advisor_id <> $1
+         AND a.id = ads.advisor_id
+         AND (a.role <> 'advisor' OR NOT a.is_active)
+     )
+     INSERT INTO advisor_students (advisor_id, student_id)
      VALUES ($1, $2) ON CONFLICT DO NOTHING`,
     [advisorId, studentId]
   );

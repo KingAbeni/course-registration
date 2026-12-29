@@ -5,6 +5,13 @@ const getAll = async ({ search, departmentId, semester } = {}) => {
     `SELECT
        c.id, c.code, c.name, c.description, c.credits,
        d.name AS department,
+       (SELECT COALESCE(json_agg(json_build_object(
+          'id', pr.id, 'code', pr.code, 'name', pr.name
+        ) ORDER BY pr.code), '[]'::json)
+        FROM course_prerequisites cp
+        JOIN courses pr ON pr.id = cp.prerequisite_id
+        WHERE cp.course_id = c.id
+       ) AS prerequisites,
        COALESCE(
          json_agg(
            json_build_object(
@@ -25,19 +32,21 @@ const getAll = async ({ search, departmentId, semester } = {}) => {
                FROM schedules s WHERE s.offering_id = co.id
              )
            )
-         ) FILTER (WHERE co.id IS NOT NULL AND
-                         ($3::text IS NULL OR co.semester = $3)),
+         ) FILTER (WHERE co.id IS NOT NULL),
          '[]'::json
        ) AS offerings
      FROM courses c
      LEFT JOIN departments d ON d.id = c.department_id
      LEFT JOIN course_offerings co
             ON co.course_id = c.id AND co.status = 'active'
+           AND ($3::text IS NULL OR co.semester = $3)
      LEFT JOIN users u ON u.id = co.faculty_id
      WHERE ($1::text IS NULL OR c.name ILIKE '%' || $1 || '%'
                               OR c.code ILIKE '%' || $1 || '%')
        AND ($2::int  IS NULL OR c.department_id = $2)
      GROUP BY c.id, d.name
+     -- with a semester chosen, leave out courses that don't run in it
+     HAVING $3::text IS NULL OR COUNT(co.id) > 0
      ORDER BY c.code`,
     [search || null, departmentId || null, semester || null]
   );
@@ -85,17 +94,19 @@ const getById = async (id) => {
 
 const getOfferingById = async (offeringId) => {
   const { rows } = await pool.query(
-    `SELECT co.*, c.id AS course_id, c.name AS course_name, c.code AS course_code
+    `SELECT co.*, c.id AS course_id, c.name AS course_name, c.code AS course_code,
+            u.name AS faculty_name
      FROM course_offerings co
      JOIN courses c ON c.id = co.course_id
+     LEFT JOIN users u ON u.id = co.faculty_id
      WHERE co.id = $1`,
     [offeringId]
   );
   return rows[0] || null;
 };
 
-const getOfferingSchedules = async (offeringId) => {
-  const { rows } = await pool.query(
+const getOfferingSchedules = async (offeringId, client = pool) => {
+  const { rows } = await client.query(
     'SELECT * FROM schedules WHERE offering_id = $1',
     [offeringId]
   );

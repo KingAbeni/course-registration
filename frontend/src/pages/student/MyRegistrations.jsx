@@ -43,7 +43,7 @@ export default function MyRegistrations() {
   useEffect(() => { fetchRegistrations(); }, []);
 
   const handleDrop = async (id, courseName) => {
-    if (!window.confirm(`Drop "${courseName}"? This cannot be undone.`)) return;
+    if (!window.confirm(`Drop "${courseName}"? You will lose your seat.`)) return;
     setDropping(id);
     try {
       await api.patch(`/registrations/${id}/drop`);
@@ -55,6 +55,10 @@ export default function MyRegistrations() {
       setDropping(null);
     }
   };
+
+  const isOpen  = (reg) => reg.status === 'pending' || reg.status === 'approved';
+  const canDrop = (reg) =>
+    isOpen(reg) && !(reg.status === 'approved' && reg.offering_status === 'completed');
 
   const visible = filter === 'all'
     ? registrations
@@ -100,9 +104,16 @@ export default function MyRegistrations() {
                   <span className={styles.courseName}> {reg.name}</span>
                   <span className={styles.credits}> · {reg.credits} cr</span>
                 </div>
-                <span className={`${styles.badge} ${STATUS_STYLE[reg.status]}`}>
-                  {reg.status}
-                </span>
+                <div className={styles.regBadges}>
+                  {isOpen(reg) && reg.offering_status !== 'active' && (
+                    <span className={`${styles.badge} ${reg.offering_status === 'cancelled' ? styles.badgeRejected : styles.badgeDropped}`}>
+                      Class {reg.offering_status}
+                    </span>
+                  )}
+                  <span className={`${styles.badge} ${STATUS_STYLE[reg.status]}`}>
+                    {reg.status}
+                  </span>
+                </div>
               </div>
 
               <div className={styles.regMeta}>
@@ -121,7 +132,11 @@ export default function MyRegistrations() {
                 </ul>
               )}
 
-              {(reg.status === 'pending' || reg.status === 'approved') && (
+              {reg.status === 'rejected' && reg.rejection_reason && (
+                <p className={styles.regNote}>Reason: {reg.rejection_reason}</p>
+              )}
+
+              {canDrop(reg) && (
                 <button
                   className={styles.dropBtn}
                   disabled={dropping === reg.id}

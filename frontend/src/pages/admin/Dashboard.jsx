@@ -42,7 +42,7 @@ export default function Dashboard() {
           <p className={styles.statLabel}>Pending Approvals</p>
         </div>
         <div className={styles.statCard}>
-          <p className={styles.statNum}>{stats.top_courses.length}</p>
+          <p className={styles.statNum}>{stats.active_offerings}</p>
           <p className={styles.statLabel}>Active Course Offerings</p>
         </div>
       </div>

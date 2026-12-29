@@ -2,29 +2,33 @@ const { Router } = require('express');
 const { body } = require('express-validator');
 const { login, register, forgotPassword, resetPassword, getMe } = require('../controllers/authController');
 const { authenticate } = require('../middleware/auth');
+const { loginLimits, resetLinkLimit } = require('../middleware/rateLimits');
+const { text, email, newPassword, id } = require('../middleware/validators');
 
 const router = Router();
 
 router.post('/login', [
-  body('email').isEmail().withMessage('Valid email required').normalizeEmail(),
-  body('password').notEmpty().withMessage('Password required'),
-], login);
+  email(),
+  body('password', 'Password required').isString().bail().notEmpty(),
+], loginLimits, login);
 
 router.post('/register', [
-  body('name').trim().notEmpty().withMessage('Name required'),
-  body('email').isEmail().withMessage('Valid email required').normalizeEmail(),
-  body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
-  body('role').optional().isIn(['student', 'faculty', 'advisor', 'admin']).withMessage('Invalid role'),
-  body('department_id').optional().isInt({ min: 1 }).withMessage('Invalid department'),
+  text('name', 'Name', 120),
+  email(),
+  newPassword(),
+  // Anyone can call this, so it only creates students. Staff accounts are created
+  // by an admin (POST /api/admin/users) or with `npm run create-admin`.
+  body('role').optional().equals('student').withMessage('Only student accounts can be created here'),
+  id('department_id', 'Invalid department').optional(),
 ], register);
 
 router.post('/forgot-password', [
-  body('email').isEmail().withMessage('Valid email required').normalizeEmail(),
-], forgotPassword);
+  email(),
+], resetLinkLimit, forgotPassword);
 
 router.post('/reset-password', [
   body('token').notEmpty().withMessage('Token required'),
-  body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
+  newPassword(),
 ], resetPassword);
 
 router.get('/me', authenticate, getMe);

@@ -17,6 +17,17 @@ const findById = async (id) => {
   return rows[0] || null;
 };
 
+// The active account a sign-in token belongs to. A password reset raises
+// token_version, so tokens issued before it no longer match.
+const findSignedIn = async (id, tokenVersion) => {
+  const { rows } = await pool.query(
+    `SELECT id, name, email, role, department_id, is_active, created_at
+     FROM users WHERE id = $1 AND is_active = TRUE AND token_version = $2`,
+    [id, tokenVersion]
+  );
+  return rows[0] || null;
+};
+
 const create = async ({ name, email, password, role, departmentId }) => {
   const { rows } = await pool.query(
     `INSERT INTO users (name, email, password, role, department_id)
@@ -27,8 +38,9 @@ const create = async ({ name, email, password, role, departmentId }) => {
   return rows[0];
 };
 
-const updatePassword = async (id, password) => {
-  await pool.query('UPDATE users SET password = $1 WHERE id = $2', [password, id]);
+// Makes other transactions that lock this user wait until this one ends
+const lock = async (id, client) => {
+  await client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [id]);
 };
 
-module.exports = { findByEmail, findById, create, updatePassword };
+module.exports = { findByEmail, findById, findSignedIn, create, lock };

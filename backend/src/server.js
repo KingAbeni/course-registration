@@ -6,6 +6,8 @@ const PORT = process.env.PORT || 5000;
 
 const start = async () => {
   try {
+    if (!process.env.JWT_SECRET)
+      throw new Error('JWT_SECRET is not set, so nobody could sign in. Add it to backend/.env');
     await pool.query('SELECT NOW()');
     console.log('Database connection verified');
     app.listen(PORT, () => {

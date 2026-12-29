@@ -29,6 +29,7 @@ Stores all system accounts regardless of role.
 | `password` | VARCHAR(255) | bcrypt hash |
 | `role` | ENUM | `student`, `faculty`, `advisor`, `admin` |
 | `is_active` | BOOLEAN | Default `true` — soft-delete flag |
+| `token_version` | INTEGER | Default `0`. Goes up when the password is reset, which ends open sessions |
 | `created_at` | TIMESTAMPTZ | |
 | `updated_at` | TIMESTAMPTZ | Auto-updated by trigger |
 
@@ -70,7 +71,7 @@ The course catalog — what a course is, not when it runs.
 | `name` | VARCHAR(200) | |
 | `description` | TEXT | |
 | `credits` | SMALLINT | > 0 |
-| `department_id` | INTEGER FK → departments | Nullable |
+| `department_id` | INTEGER FK → departments | Nullable. A department in use cannot be deleted |
 | `created_by` | INTEGER FK → users | Faculty who created it |
 | `created_at` | TIMESTAMPTZ | |
 | `updated_at` | TIMESTAMPTZ | Auto-updated |
@@ -85,7 +86,7 @@ Many-to-many self-reference — which courses must be completed first.
 | `course_id` | INTEGER FK → courses | PK (composite) |
 | `prerequisite_id` | INTEGER FK → courses | PK (composite) |
 
-Constraint: `course_id <> prerequisite_id` (no self-reference).
+Constraint: `course_id <> prerequisite_id` (no self-reference). The API also refuses loops, where two courses would need each other.
 
 ---
 
@@ -131,10 +132,11 @@ Student enrollment in a course offering. Drives the approval workflow.
 | `student_id` | INTEGER FK → users | |
 | `offering_id` | INTEGER FK → course_offerings | |
 | `status` | ENUM | `pending`, `approved`, `rejected`, `dropped` |
+| `rejection_reason` | TEXT | Nullable. Cleared when the student registers again |
 | `registered_at` | TIMESTAMPTZ | |
 | `updated_at` | TIMESTAMPTZ | Auto-updated |
 
-Constraint: `UNIQUE (student_id, offering_id)` — no duplicate registrations.
+Constraint: `UNIQUE (student_id, offering_id)` — no duplicate registrations. Registering again after a drop or rejection reopens the same row.
 
 ---
 

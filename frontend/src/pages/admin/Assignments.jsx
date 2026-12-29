@@ -54,8 +54,8 @@ export default function Assignments() {
         )}
         <div className={styles.formRow}>
           <div className={styles.field}>
-            <label className={styles.label}>Advisor</label>
-            <select className={styles.input} value={form.advisor_id} required
+            <label className={styles.label} htmlFor="advisor">Advisor</label>
+            <select id="advisor" className={styles.input} value={form.advisor_id} required
               onChange={e=>setForm(f=>({...f,advisor_id:e.target.value}))}>
               <option value="">Select advisor…</option>
               {advisors.map(a=>(
@@ -64,8 +64,8 @@ export default function Assignments() {
             </select>
           </div>
           <div className={styles.field}>
-            <label className={styles.label}>Unassigned Student</label>
-            <select className={styles.input} value={form.student_id} required
+            <label className={styles.label} htmlFor="student">Unassigned Student</label>
+            <select id="student" className={styles.input} value={form.student_id} required
               onChange={e=>setForm(f=>({...f,student_id:e.target.value}))}>
               <option value="">Select student…</option>
               {unassigned.map(s=>(

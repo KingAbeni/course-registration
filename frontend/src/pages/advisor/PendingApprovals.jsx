@@ -89,6 +89,12 @@ export default function PendingApprovals() {
                     {a.faculty && <span className={styles.meta}> · {a.faculty}</span>}
                   </div>
 
+                  {a.offering_status !== 'active' && (
+                    <p className={styles.closedNote}>
+                      This class is {a.offering_status}, so the request can only be rejected.
+                    </p>
+                  )}
+
                   {a.schedules?.length > 0 && (
                     <ul className={styles.schedList}>
                       {a.schedules.map((s,i) => (
@@ -98,16 +104,19 @@ export default function PendingApprovals() {
                   )}
 
                   <div className={styles.rejectRow}>
-                    <input className={styles.rejectInput} placeholder="Rejection reason (optional)"
+                    <input className={styles.rejectInput} placeholder="Rejection reason (optional)" maxLength={500}
+                      aria-label={`Rejection reason for ${a.student_name}, ${a.code}`}
                       value={rejectForm[a.id]||''}
                       onChange={e=>setRejectForm(f=>({...f,[a.id]:e.target.value}))} />
                   </div>
 
                   <div className={styles.actionRow}>
-                    <button className={styles.approveBtn} disabled={acting===a.id}
-                      onClick={()=>handleApprove(a.id, a.student_name, a.course_name)}>
-                      {acting===a.id ? '…' : 'Approve'}
-                    </button>
+                    {a.offering_status === 'active' && (
+                      <button className={styles.approveBtn} disabled={acting===a.id}
+                        onClick={()=>handleApprove(a.id, a.student_name, a.course_name)}>
+                        {acting===a.id ? '…' : 'Approve'}
+                      </button>
+                    )}
                     <button className={styles.rejectBtn} disabled={acting===a.id}
                       onClick={()=>handleReject(a.id, a.student_name, a.course_name)}>
                       {acting===a.id ? '…' : 'Reject'}
@@ -131,7 +140,10 @@ export default function PendingApprovals() {
                     <td>{h.student_name}</td>
                     <td><span className={styles.code}>{h.code}</span> {h.course_name}</td>
                     <td>{h.semester} {h.academic_year}</td>
-                    <td><span className={`${styles.badge} ${styles[STATUS_STYLE[h.status]]}`}>{h.status}</span></td>
+                    <td>
+                      <span className={`${styles.badge} ${styles[STATUS_STYLE[h.status]]}`}>{h.status}</span>
+                      {h.status === 'rejected' && h.rejection_reason && <p className={styles.reason}>{h.rejection_reason}</p>}
+                    </td>
                     <td>{fmtDate(h.updated_at)}</td>
                   </tr>
                 ))}

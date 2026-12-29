@@ -7,10 +7,16 @@ const userModel   = require('../models/userModel');
 
 const getUsers = async (req, res) => {
   try {
-    const { role, search, is_active } = req.query;
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
+    const { role, search, is_active, page, limit } = req.query;
     const isActive = is_active === 'true' ? true : is_active === 'false' ? false : undefined;
-    const users = await adminModel.getUsers({ role, search, isActive });
-    res.json({ users });
+    const { users, total } = await adminModel.getUsers({
+      role, search, isActive,
+      page: Number(page) || 1, limit: Number(limit) || null,
+    });
+    res.json({ users, total });
   } catch (err) {
     console.error('getUsers:', err);
     res.status(500).json({ error: 'Server error' });
@@ -42,6 +48,9 @@ const createUser = async (req, res) => {
     const user = await userModel.create({ name, email, password: hashed, role });
     res.status(201).json({ message: 'User created', user });
   } catch (err) {
+    // findByEmail above only looks at active accounts
+    if (err.code === '23505')
+      return res.status(409).json({ error: 'Email already registered. If the account is inactive, reactivate it instead.' });
     console.error('createUser:', err);
     res.status(500).json({ error: 'Server error' });
   }
@@ -128,9 +137,17 @@ const assignStudentToAdvisor = async (req, res) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
 
-    await adminModel.assignStudentToAdvisor(
-      Number(req.body.advisor_id), Number(req.body.student_id)
-    );
+    const advisorId = Number(req.body.advisor_id);
+    const studentId = Number(req.body.student_id);
+    const [advisor, student] = await Promise.all([
+      adminModel.getUserById(advisorId), adminModel.getUserById(studentId),
+    ]);
+    if (advisor?.role !== 'advisor' || !advisor.is_active)
+      return res.status(404).json({ error: 'Advisor not found' });
+    if (student?.role !== 'student' || !student.is_active)
+      return res.status(404).json({ error: 'Student not found' });
+
+    await adminModel.assignStudentToAdvisor(advisorId, studentId);
     res.json({ message: 'Student assigned to advisor' });
   } catch (err) {
     console.error('assignStudentToAdvisor:', err);
@@ -142,6 +159,9 @@ const assignStudentToAdvisor = async (req, res) => {
 
 const setUserDepartment = async (req, res) => {
   try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
     const { department_id } = req.body;
     const user = await adminModel.setUserDepartment(
       Number(req.params.id),
@@ -150,6 +170,7 @@ const setUserDepartment = async (req, res) => {
     if (!user) return res.status(404).json({ error: 'User not found' });
     res.json({ message: 'Department updated', user });
   } catch (err) {
+    if (err.code === '23503') return res.status(404).json({ error: 'Department not found' });
     console.error('setUserDepartment:', err);
     res.status(500).json({ error: 'Server error' });
   }
@@ -182,6 +203,8 @@ const createSchoolFaculty = async (req, res) => {
 
 const updateSchoolFaculty = async (req, res) => {
   try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
     const faculty = await adminModel.updateSchoolFaculty(Number(req.params.id), req.body);
     if (!faculty) return res.status(404).json({ error: 'Faculty not found' });
     res.json({ message: 'Faculty updated', faculty });
@@ -224,6 +247,7 @@ const createDepartment = async (req, res) => {
     res.status(201).json({ message: 'Department created', department });
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Name or code already exists' });
+    if (err.code === '23503') return res.status(404).json({ error: 'Faculty not found' });
     console.error('createDepartment:', err);
     res.status(500).json({ error: 'Server error' });
   }
@@ -231,11 +255,14 @@ const createDepartment = async (req, res) => {
 
 const updateDepartment = async (req, res) => {
   try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
     const department = await adminModel.updateDepartment(Number(req.params.id), req.body);
     if (!department) return res.status(404).json({ error: 'Department not found' });
     res.json({ message: 'Department updated', department });
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Name or code already exists' });
+    if (err.code === '23503') return res.status(404).json({ error: 'Faculty not found' });
     console.error('updateDepartment:', err);
     res.status(500).json({ error: 'Server error' });
   }

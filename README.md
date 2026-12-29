@@ -8,11 +8,12 @@ A full-stack web application that automates university course registration for f
 
 | Layer | Technology |
 |-------|-----------|
-| Backend | Node.js 18, Express.js |
+| Backend | Node.js 20 or newer, Express.js |
 | Frontend | React 18, Vite |
 | Database | PostgreSQL (Supabase) |
 | Auth | JWT + bcryptjs |
 | HTTP Client | Axios |
+| Email | Nodemailer (SMTP) |
 | Logging | Morgan |
 
 ---
@@ -31,7 +32,10 @@ cd ../frontend && cp .env.example .env  # set VITE_API_URL=http://localhost:5000
 # 3 — Create all database tables
 cd backend && npm run migrate
 
-# 4 — Start both servers (two terminals)
+# 4 — Create the first admin account
+npm run create-admin
+
+# 5 — Start both servers (two terminals)
 cd backend  && npm run dev   # → http://localhost:5000
 cd frontend && npm run dev   # → http://localhost:3000
 ```
@@ -55,20 +59,20 @@ Full setup guide → [docs/SETUP.md](docs/SETUP.md)
 ### Student
 - Browse and search the course catalog (filter by department, semester)
 - Register for course offerings (system checks capacity, prerequisites, schedule conflicts)
-- View registration status (pending / approved / rejected / dropped)
+- View registration status (pending / approved / rejected / dropped) and the advisor's reason for a rejection
 - Drop courses
 - View weekly timetable grid
 
 ### Faculty
 - Create courses and define prerequisites
 - Open courses for registration (create offerings with semester, capacity)
-- Manage timetable slots per offering (room-conflict detection)
+- Manage timetable slots per offering (detects clashes for the room, the teacher and the enrolled students)
 - Update enrollment capacity and offering status
 
 ### Advisor
 - View assigned students and their registration history
 - Approve or reject pending enrollment requests (with reason)
-- Receive advisor-assignment notifications
+- Get an email when an assigned student requests a course
 
 ### Admin
 - Create and manage all user accounts (any role)
@@ -85,11 +89,14 @@ course-registration/
 ├── backend/
 │   ├── migrations/          # SQL files — run with: npm run migrate
 │   │   ├── 001_initial_schema.sql
-│   │   └── 002_full_schema.sql
+│   │   ├── 002_full_schema.sql
+│   │   ├── 003_school_faculties.sql
+│   │   ├── 004_protect_links_and_recount_seats.sql
+│   │   └── 005_rejection_reasons_and_sessions.sql
 │   ├── src/
-│   │   ├── config/          # DB pool, migration runner
+│   │   ├── config/          # DB pool, transactions, migration runner, create-admin command
 │   │   ├── controllers/     # Request handlers (one per module)
-│   │   ├── middleware/       # JWT authenticate + role authorize
+│   │   ├── middleware/       # JWT authenticate + role authorize, input checks, rate limits
 │   │   ├── models/          # DB query functions
 │   │   ├── routes/          # Express routers
 │   │   ├── services/        # Email service (console in dev, SMTP in prod)
@@ -101,7 +108,7 @@ course-registration/
 │
 └── frontend/
     ├── src/
-    │   ├── components/      # Layouts (Student, Faculty, Advisor, Admin) + ProtectedRoute
+    │   ├── components/      # Layouts (Student, Faculty, Advisor, Admin), ProtectedRoute, ExpandableHeader
     │   ├── context/         # AuthContext — login / logout / user state
     │   ├── pages/           # Pages grouped by role
     │   │   ├── student/     # Courses, MyRegistrations, Timetable
@@ -144,8 +151,8 @@ Full documentation → [docs/API.md](docs/API.md)
 | 3 | EP7 — Course Management | UCRP-17, UCRP-18 | ✅ Done |
 | 4 | EP5 — Advisor Module | UCRP-13, UCRP-14 | ✅ Done |
 | 4 | EP6 — Admin Module | UCRP-15, UCRP-16 | ✅ Done |
-| 5 | EP10 — Testing & QA | UCRP-22 | ✅ Done (58/58 scenarios) |
-| — | EP8 — Notifications (email) | UCRP-19, UCRP-20 | 🔲 Pending (SMTP wiring) |
+| 5 | EP10 — Testing & QA | UCRP-22 | ✅ Done (140/140 scenarios) |
+| — | EP8 — Notifications (email) | UCRP-19, UCRP-20 | ✅ Done |
 | — | EP9 — Reporting | UCRP-21 | 🔲 Pending |
 | — | EP11 — Deployment | UCRP-23, UCRP-24 | 🔲 Pending |
 
@@ -156,12 +163,20 @@ Full documentation → [docs/API.md](docs/API.md)
 ```bash
 cd backend
 
+# Everything below, one after the other
+npm test
+
 # Auth transaction log (all 16 auth scenarios)
 node test/auth.test.js
 
 # Sprint 4 advisor + admin endpoints
 node test/sprint4.test.js
 
-# Full realistic scenario suite (58 edge cases)
+# Full realistic scenario suite (140 checks)
 node test/scenarios.test.js
+
+# Sending email in production, through a small mail server that is part of the test
+node test/email.test.js
 ```
+
+The first three use the database in `backend/.env` and remove what they create. The email test needs no database.

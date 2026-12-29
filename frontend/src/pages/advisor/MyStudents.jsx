@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../../services/api';
+import ExpandableHeader from '../../components/ExpandableHeader';
 import styles from './Advisor.module.css';
 
 const fmtDate = d => new Date(d).toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' });
@@ -55,7 +56,7 @@ export default function MyStudents() {
       <h1 className={styles.pageTitle}>My Students</h1>
       {toast && <div className={`${styles.toast} ${styles[toast.type]}`}>{toast.msg}</div>}
 
-      <input className={styles.searchInput} placeholder="Search by name or email…"
+      <input className={styles.searchInput} placeholder="Search by name or email…" aria-label="Search by name or email"
         value={search} onChange={e=>setSearch(e.target.value)} />
 
       {loading ? <p className={styles.empty}>Loading…</p> :
@@ -63,7 +64,8 @@ export default function MyStudents() {
         <div className={styles.list}>
           {students.map(s => (
             <div key={s.id} className={styles.card}>
-              <div className={styles.cardTop} onClick={()=>toggleStudent(s.id)} style={{cursor:'pointer'}}>
+              <ExpandableHeader className={styles.cardTop} open={expanded===s.id}
+                onToggle={()=>toggleStudent(s.id)}>
                 <div>
                   <p className={styles.studentName}>{s.name}</p>
                   <p className={styles.studentEmail}>{s.email}</p>
@@ -71,9 +73,9 @@ export default function MyStudents() {
                 <div className={styles.cardRight}>
                   <span className={styles.statPill}>{s.pending_count} pending</span>
                   <span className={styles.statPill}>{s.approved_count} approved</span>
-                  <span className={styles.chevron}>{expanded===s.id?'▲':'▼'}</span>
+                  <span className={styles.chevron} aria-hidden="true">{expanded===s.id?'▲':'▼'}</span>
                 </div>
-              </div>
+              </ExpandableHeader>
 
               {expanded === s.id && (
                 <div className={styles.cardBody}>

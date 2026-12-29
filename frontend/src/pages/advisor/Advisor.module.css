@@ -17,6 +17,7 @@
 .list { display:flex; flex-direction:column; gap:.75rem; }
 .card { background:#fff; border-radius:10px; border:1px solid #e5e7eb; box-shadow:0 1px 4px rgba(0,0,0,.06); overflow:hidden; }
 .cardTop { display:flex; justify-content:space-between; align-items:center; padding:1rem 1.25rem; }
+.cardTop:focus-visible { outline:2px solid #065f46; outline-offset:-2px; }
 .cardRight { display:flex; align-items:center; gap:.6rem; }
 .cardBody { padding:1rem 1.25rem 1.25rem; border-top:1px solid #f3f4f6; }
 .chevron { color:#9ca3af; font-size:.75rem; }
@@ -31,6 +32,9 @@
 .meta     { font-size:.78rem; color:#6b7280; }
 
 .schedList { list-style:none; font-size:.78rem; color:#4b5563; margin:.35rem 0 .6rem; display:flex; flex-direction:column; gap:.15rem; }
+
+.closedNote { font-size:.8rem; color:#991b1b; }
+.reason     { font-size:.78rem; color:#6b7280; margin-top:.2rem; overflow-wrap:anywhere; }
 
 .rejectRow { margin:.6rem 0 .4rem; }
 .rejectInput { width:100%; padding:.4rem .7rem; border:1.5px solid #d1d5db; border-radius:6px; font-size:.8rem; outline:none; }

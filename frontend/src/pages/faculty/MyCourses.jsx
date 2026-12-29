@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
+import ExpandableHeader from '../../components/ExpandableHeader';
 import styles from './Faculty.module.css';
 
 export default function MyCourses() {
@@ -9,7 +10,6 @@ export default function MyCourses() {
   const [tab, setTab]               = useState('mine');   // 'mine' | 'dept' | 'all'
   const [courses, setCourses]       = useState([]);
   const [deptCourses, setDeptCourses] = useState([]);
-  const [allCourses, setAllCourses] = useState([]);
   const [catalog, setCatalog]       = useState([]);
   const [depts, setDepts]           = useState([]);
   const [loading, setLoading]       = useState(true);
@@ -32,7 +32,6 @@ export default function MyCourses() {
         api.get('/faculty/courses'),
         api.get('/faculty/catalog'),
         api.get('/courses/departments'),
-        api.get('/courses'),
       ];
       if (user?.department_id) requests.push(api.get('/faculty/department-courses'));
 
@@ -40,8 +39,7 @@ export default function MyCourses() {
       setCourses(results[0].data.courses);
       setCatalog(results[1].data.courses);
       setDepts(results[2].data.departments);
-      setAllCourses(results[3].data.courses);
-      if (user?.department_id) setDeptCourses(results[4].data.courses);
+      if (user?.department_id) setDeptCourses(results[3].data.courses);
     } catch {
       showToast('Failed to load', 'error');
     } finally {
@@ -49,7 +47,7 @@ export default function MyCourses() {
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [user?.department_id]);
 
   const handleCreate = async (e) => {
     e.preventDefault(); setSaving(true);
@@ -83,20 +81,23 @@ export default function MyCourses() {
     } catch { showToast('Failed to remove', 'error'); }
   };
 
-  const CourseCard = ({ c, canManage }) => (
+  // A function and not a component: a component defined in here would be a new one on
+  // every render, and the field or button being used would lose the keyboard focus
+  const renderCourse = (c, canManage) => (
     <div key={c.id} className={styles.card}>
-      <div className={styles.cardTop} onClick={() => setExpanded(expanded === c.id ? null : c.id)}>
+      <ExpandableHeader className={styles.cardTop} open={expanded === c.id}
+        onToggle={() => setExpanded(expanded === c.id ? null : c.id)}>
         <div>
           <span className={styles.code}>{c.code}</span>
           <span className={styles.name}> {c.name}</span>
           <span className={styles.meta}> · {c.credits} cr{c.department ? ` · ${c.department}` : ''}</span>
-          {!canManage && <span className={styles.badge} style={{marginLeft:'0.5rem',background:'#e0e7ff',color:'#4338ca'}}>dept</span>}
+          {tab === 'dept' && !canManage && <span className={styles.badge} style={{marginLeft:'0.5rem',background:'#e0e7ff',color:'#4338ca'}}>dept</span>}
         </div>
         <div className={styles.cardRight}>
           <span className={styles.badge}>{c.offering_count} offering{c.offering_count != 1 ? 's' : ''}</span>
-          <span className={styles.chevron}>{expanded === c.id ? '▲' : '▼'}</span>
+          <span className={styles.chevron} aria-hidden="true">{expanded === c.id ? '▲' : '▼'}</span>
         </div>
-      </div>
+      </ExpandableHeader>
 
       {expanded === c.id && (
         <div className={styles.cardBody}>
@@ -110,7 +111,7 @@ export default function MyCourses() {
                   <span key={p.id} className={styles.prereqTag}>
                     {p.code} — {p.name}
                     {canManage && (
-                      <button className={styles.removeBtn}
+                      <button className={styles.removeBtn} aria-label={`Remove prerequisite ${p.code}`}
                         onClick={() => handleRemovePrereq(c.id, p.id)}>×</button>
                     )}
                   </span>
@@ -121,6 +122,7 @@ export default function MyCourses() {
           {canManage && (
             <div className={styles.prereqAdd}>
               <select className={styles.input} style={{ flex: 1 }}
+                aria-label={`Add a prerequisite to ${c.code}`}
                 value={prereqSelect[c.id] || ''}
                 onChange={e => setPrereqSelect(p => ({ ...p, [c.id]: e.target.value }))}>
                 <option value="">Add prerequisite…</option>
@@ -138,7 +140,7 @@ export default function MyCourses() {
     </div>
   );
 
-  const listToShow = tab === 'mine' ? courses : tab === 'dept' ? deptCourses : allCourses;
+  const listToShow = tab === 'mine' ? courses : tab === 'dept' ? deptCourses : catalog;
   const hasDeptTab = !!user?.department_id;
 
   return (
@@ -178,25 +180,25 @@ export default function MyCourses() {
           <h3 className={styles.formTitle}>New Course</h3>
           <div className={styles.formRow}>
             <div className={styles.field}>
-              <label className={styles.label}>Code</label>
-              <input className={styles.input} placeholder="CS101" value={form.code}
+              <label className={styles.label} htmlFor="course-code">Code</label>
+              <input id="course-code" className={styles.input} placeholder="CS101" value={form.code}
                 onChange={e => setForm(f => ({ ...f, code: e.target.value }))} required />
             </div>
             <div className={styles.field} style={{ flex: 2 }}>
-              <label className={styles.label}>Name</label>
-              <input className={styles.input} placeholder="Introduction to Computer Science" value={form.name}
+              <label className={styles.label} htmlFor="course-name">Name</label>
+              <input id="course-name" className={styles.input} placeholder="Introduction to Computer Science" value={form.name}
                 onChange={e => setForm(f => ({ ...f, name: e.target.value }))} required />
             </div>
             <div className={styles.field} style={{ width: '80px' }}>
-              <label className={styles.label}>Credits</label>
-              <input className={styles.input} type="number" min={1} max={6} value={form.credits}
+              <label className={styles.label} htmlFor="course-credits">Credits</label>
+              <input id="course-credits" className={styles.input} type="number" min={1} max={6} value={form.credits}
                 onChange={e => setForm(f => ({ ...f, credits: e.target.value }))} required />
             </div>
           </div>
           <div className={styles.formRow}>
             <div className={styles.field}>
-              <label className={styles.label}>Department *</label>
-              <select className={styles.input} value={form.department_id}
+              <label className={styles.label} htmlFor="course-department">Department *</label>
+              <select id="course-department" className={styles.input} value={form.department_id}
                 onChange={e => setForm(f => ({ ...f, department_id: e.target.value }))}
                 required>
                 <option value="">— Select department —</option>
@@ -204,8 +206,8 @@ export default function MyCourses() {
               </select>
             </div>
             <div className={styles.field} style={{ flex: 2 }}>
-              <label className={styles.label}>Description</label>
-              <input className={styles.input} placeholder="Optional description" value={form.description}
+              <label className={styles.label} htmlFor="course-description">Description</label>
+              <input id="course-description" className={styles.input} placeholder="Optional description" value={form.description}
                 onChange={e => setForm(f => ({ ...f, description: e.target.value }))} />
             </div>
           </div>
@@ -225,14 +227,7 @@ export default function MyCourses() {
         </p>
       ) : (
         <div className={styles.list}>
-          {listToShow.map(c => (
-            <CourseCard
-              key={c.id}
-              c={c}
-              canManage={tab === 'mine' || c.created_by === user?.id}
-            />
-
-          ))}
+          {listToShow.map(c => renderCourse(c, tab === 'mine' || c.created_by === user?.id))}
         </div>
       )}
     </div>

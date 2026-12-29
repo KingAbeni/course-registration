@@ -2,8 +2,7 @@ import { useState, useEffect } from 'react';
 import api from '../../services/api';
 import styles from './Student.module.css';
 
-const DAYS  = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-const HOURS = Array.from({ length: 13 }, (_, i) => i + 7); // 7 AM – 7 PM
+const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 
 const COLORS = [
   '#3b82f6','#8b5cf6','#ec4899','#f59e0b',
@@ -22,27 +21,51 @@ const fmt = (t) => {
   return `${hour % 12 || 12}:${m}${hour < 12 ? 'am' : 'pm'}`;
 };
 
-const DAY_START = 7 * 60; // 7:00 AM in minutes
-const GRID_PX   = 56;     // px per hour slot
+const SEMESTERS = ['Spring', 'Summer', 'Fall']; // in calendar order
+const termName  = (e) => `${e.semester} ${e.academic_year}`;
+const termRank  = (e) => e.academic_year * 3 + SEMESTERS.indexOf(e.semester);
+
+// The current term, or else the next one with classes, or else the last one
+const defaultTerm = (sortedEntries) => {
+  const now   = new Date();
+  const month = now.getMonth(); // 0 is January
+  const today = termRank({
+    academic_year: now.getFullYear(),
+    semester: month < 5 ? 'Spring' : month < 8 ? 'Summer' : 'Fall',
+  });
+  const entry = sortedEntries.find((e) => termRank(e) >= today) || sortedEntries.at(-1);
+  return entry ? termName(entry) : null;
+};
+
+const GRID_PX = 56; // px per hour slot
 
 export default function Timetable() {
-  const [entries, setEntries]   = useState([]);
+  const [entries, setEntries]   = useState([]); // every term, oldest first
+  const [term, setTerm]         = useState(null);
   const [loading, setLoading]   = useState(true);
 
   useEffect(() => {
     api.get('/registrations/timetable')
-      .then(({ data }) => setEntries(data.timetable))
+      .then(({ data }) => {
+        const sorted = [...data.timetable].sort((a, b) => termRank(a) - termRank(b));
+        setEntries(sorted);
+        setTerm(defaultTerm(sorted));
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
 
   if (loading) return <p className={styles.empty}>Loading timetable…</p>;
 
+  // Classes in different terms can share a time slot, so show one term at a time
+  const terms       = [...new Set(entries.map(termName))];
+  const termEntries = entries.filter((e) => termName(e) === term);
+
   // Build a map: day → list of {entry, schedule} for the grid
   const byDay = {};
   DAYS.forEach((d) => (byDay[d] = []));
 
-  entries.forEach((entry, idx) => {
+  termEntries.forEach((entry, idx) => {
     (entry.schedules || []).forEach((s) => {
       if (byDay[s.day]) {
         byDay[s.day].push({ entry, s, color: COLORS[idx % COLORS.length] });
@@ -50,21 +73,40 @@ export default function Timetable() {
     });
   });
 
-  const hasAnySchedule = entries.some((e) => e.schedules?.length > 0);
+  const slots = termEntries.flatMap((e) => e.schedules || []);
+
+  // 7 AM to 8 PM, or longer when a class starts before that or ends after it
+  const firstHour = Math.min(7,  ...slots.map((s) => Math.floor(toMinutes(s.start_time) / 60)));
+  const lastHour  = Math.max(20, ...slots.map((s) => Math.ceil(toMinutes(s.end_time) / 60)));
+  const hours     = Array.from({ length: lastHour - firstHour }, (_, i) => firstHour + i);
 
   return (
     <div>
       <h1 className={styles.pageTitle}>My Timetable</h1>
 
+      {terms.length > 0 && (
+        <div className={styles.tabs}>
+          {terms.map((t) => (
+            <button
+              key={t}
+              className={`${styles.tab} ${t === term ? styles.tabActive : ''}`}
+              onClick={() => setTerm(t)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
+
       {entries.length === 0 ? (
         <p className={styles.empty}>No registered courses yet. Browse courses to register.</p>
-      ) : !hasAnySchedule ? (
+      ) : slots.length === 0 ? (
         <p className={styles.empty}>Schedules not yet assigned for your courses.</p>
       ) : (
         <>
           {/* Legend */}
           <div className={styles.legend}>
-            {entries.map((e, i) => (
+            {termEntries.map((e, i) => (
               <span key={e.id} className={styles.legendItem}>
                 <span
                   className={styles.legendDot}
@@ -83,7 +125,7 @@ export default function Timetable() {
             {/* Time column */}
             <div className={styles.timeCol}>
               <div className={styles.timeColHeader} />
-              {HOURS.map((h) => (
+              {hours.map((h) => (
                 <div key={h} className={styles.timeSlot}>
                   {h % 12 || 12}{h < 12 ? 'am' : 'pm'}
                 </div>
@@ -96,19 +138,19 @@ export default function Timetable() {
                 <div className={styles.dayHeader}>{day.slice(0, 3)}</div>
                 <div
                   className={styles.dayBody}
-                  style={{ height: HOURS.length * GRID_PX }}
+                  style={{ height: hours.length * GRID_PX }}
                 >
                   {/* Hour grid lines */}
-                  {HOURS.map((h) => (
+                  {hours.map((h) => (
                     <div
                       key={h}
                       className={styles.gridLine}
-                      style={{ top: (h - 7) * GRID_PX }}
+                      style={{ top: (h - firstHour) * GRID_PX }}
                     />
                   ))}
 
                   {byDay[day].map(({ entry, s, color }, idx) => {
-                    const top    = (toMinutes(s.start_time) - DAY_START) / 60 * GRID_PX;
+                    const top    = (toMinutes(s.start_time) / 60 - firstHour) * GRID_PX;
                     const height = Math.max(
                       (toMinutes(s.end_time) - toMinutes(s.start_time)) / 60 * GRID_PX - 2,
                       20

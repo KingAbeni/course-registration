@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { inTransaction } = require('../config/transaction');
 
 // ── Courses ──────────────────────────────────────────────────────────────────
 
@@ -83,13 +84,31 @@ const updateCourse = async (courseId, facultyId, { name, description, credits, d
 
 // ── Prerequisites ─────────────────────────────────────────────────────────────
 
-const addPrerequisite = async (courseId, prerequisiteId) => {
-  await pool.query(
+// Returns false, and adds nothing, if the prerequisite itself needs this course
+// (directly or through other courses), because then neither could be taken first
+const addPrerequisite = (courseId, prerequisiteId) => inTransaction(async (client) => {
+  // one at a time, so two halves of a loop can't be added at the same moment
+  await client.query('LOCK TABLE course_prerequisites IN SHARE ROW EXCLUSIVE MODE');
+  const { rows } = await client.query(
+    `WITH RECURSIVE needed AS (
+       SELECT prerequisite_id FROM course_prerequisites WHERE course_id = $2
+       UNION
+       SELECT cp.prerequisite_id
+       FROM course_prerequisites cp
+       JOIN needed ON needed.prerequisite_id = cp.course_id
+     )
+     SELECT 1 FROM needed WHERE prerequisite_id = $1`,
+    [courseId, prerequisiteId]
+  );
+  if (rows.length > 0) return false;
+
+  await client.query(
     `INSERT INTO course_prerequisites (course_id, prerequisite_id)
      VALUES ($1, $2) ON CONFLICT DO NOTHING`,
     [courseId, prerequisiteId]
   );
-};
+  return true;
+});
 
 const removePrerequisite = async (courseId, prerequisiteId) => {
   const { rowCount } = await pool.query(
@@ -136,8 +155,8 @@ const getMyOfferings = async (facultyId) => {
   return rows;
 };
 
-const getOfferingForFaculty = async (offeringId, facultyId) => {
-  const { rows } = await pool.query(
+const getOfferingForFaculty = async (offeringId, facultyId, client = pool) => {
+  const { rows } = await client.query(
     `SELECT co.*, c.name AS course_name, c.code AS course_code
      FROM course_offerings co
      JOIN courses c ON c.id = co.course_id
@@ -147,12 +166,15 @@ const getOfferingForFaculty = async (offeringId, facultyId) => {
   return rows[0] || null;
 };
 
-const updateOffering = async (offeringId, facultyId, { maxEnrollment, status }) => {
-  const { rows } = await pool.query(
+// Returns null if this isn't the faculty member's offering, or if the new
+// capacity is below the number of students already enrolled.
+const updateOffering = async (offeringId, facultyId, { maxEnrollment, status }, client = pool) => {
+  const { rows } = await client.query(
     `UPDATE course_offerings
      SET max_enrollment = COALESCE($3, max_enrollment),
          status         = COALESCE($4, status)
      WHERE id = $1 AND faculty_id = $2
+       AND ($3::int IS NULL OR $3 >= current_enrollment)
      RETURNING *`,
     [offeringId, facultyId, maxEnrollment || null, status || null]
   );
@@ -161,26 +183,52 @@ const updateOffering = async (offeringId, facultyId, { maxEnrollment, status }) 
 
 // ── Schedules ─────────────────────────────────────────────────────────────────
 
-const checkRoomConflict = async (dayOfWeek, startTime, endTime, room) => {
-  if (!room) return [];
-  const { rows } = await pool.query(
+// Timetable changes run one at a time, and nobody can join this class meanwhile, so
+// a time that was free when it was checked is still free when it is used
+const lockTimetable = async (offeringId, client) => {
+  await client.query('LOCK TABLE schedules IN SHARE ROW EXCLUSIVE MODE');
+  await client.query('SELECT 1 FROM course_offerings WHERE id = $1 FOR NO KEY UPDATE', [offeringId]);
+};
+
+// Every class held at that time in the same semester and year as this offering: the
+// active ones, and this offering's own other slots even while it isn't active.
+// A slot that is already saved has an id, and isn't compared with itself.
+const getClassesAt = async (offeringId, { id = null, day_of_week, start_time, end_time }, client) => {
+  const { rows } = await client.query(
     `SELECT s.day_of_week, s.start_time, s.end_time, s.room,
-            c.code, c.name
+            co.id AS offering_id, co.faculty_id, c.code, c.name
      FROM schedules s
      JOIN course_offerings co ON co.id = s.offering_id
+     JOIN course_offerings wanted ON wanted.id = $1
+       AND wanted.semester      = co.semester
+       AND wanted.academic_year = co.academic_year
      JOIN courses c ON c.id = co.course_id
-     WHERE s.day_of_week = $1
-       AND s.start_time  < $3
-       AND s.end_time    > $2
-       AND s.room        = $4
-       AND co.status     = 'active'`,
-    [dayOfWeek, startTime, endTime, room]
+     WHERE s.day_of_week = $2
+       AND s.start_time  < $4
+       AND s.end_time    > $3
+       AND (co.status = 'active' OR co.id = $1)
+       AND s.id IS DISTINCT FROM $5`,
+    [offeringId, day_of_week, start_time, end_time, id]
   );
   return rows;
 };
 
-const addSchedule = async ({ offeringId, dayOfWeek, startTime, endTime, room }) => {
-  const { rows } = await pool.query(
+// How many of an offering's students are also in one of the other offerings
+const countSharedStudents = async (offeringId, otherIds, client) => {
+  const { rows } = await client.query(
+    `SELECT COUNT(DISTINCT r.student_id)::int AS students
+     FROM registrations r
+     JOIN registrations other ON other.student_id = r.student_id
+       AND other.offering_id = ANY($2)
+       AND other.status IN ('pending','approved')
+     WHERE r.offering_id = $1 AND r.status IN ('pending','approved')`,
+    [offeringId, otherIds]
+  );
+  return rows[0].students;
+};
+
+const addSchedule = async ({ offeringId, dayOfWeek, startTime, endTime, room }, client = pool) => {
+  const { rows } = await client.query(
     `INSERT INTO schedules (offering_id, day_of_week, start_time, end_time, room)
      VALUES ($1, $2, $3, $4, $5)
      RETURNING *`,
@@ -200,10 +248,9 @@ const deleteSchedule = async (scheduleId, facultyId) => {
   return rows[0] || null;
 };
 
-// ── Department catalog (all courses in a department) ─────────────────────────
+// ── Catalog (every course, or one department's) ──────────────────────────────
 
-const getDepartmentCourses = async (departmentId) => {
-  if (!departmentId) return [];
+const getCatalog = async (departmentId = null) => {
   const { rows } = await pool.query(
     `SELECT
        c.id, c.code, c.name, c.description, c.credits, c.created_by,
@@ -219,7 +266,7 @@ const getDepartmentCourses = async (departmentId) => {
      LEFT JOIN course_prerequisites cp ON cp.course_id = c.id
      LEFT JOIN courses pr ON pr.id = cp.prerequisite_id
      LEFT JOIN course_offerings co ON co.course_id = c.id
-     WHERE c.department_id = $1
+     WHERE ($1::int IS NULL OR c.department_id = $1)
      GROUP BY c.id, d.name
      ORDER BY c.code`,
     [departmentId]
@@ -227,19 +274,15 @@ const getDepartmentCourses = async (departmentId) => {
   return rows;
 };
 
-// ── Catalog (for prereq picker) ───────────────────────────────────────────────
+const getAllCourses = async () => getCatalog();
 
-const getAllCourses = async () => {
-  const { rows } = await pool.query(
-    'SELECT id, code, name, credits FROM courses ORDER BY code'
-  );
-  return rows;
-};
+const getDepartmentCourses = async (departmentId) =>
+  departmentId ? getCatalog(departmentId) : [];
 
 module.exports = {
   createCourse, getMyCourses, getCourseByIdForFaculty, updateCourse,
   addPrerequisite, removePrerequisite,
   createOffering, getMyOfferings, getOfferingForFaculty, updateOffering,
-  checkRoomConflict, addSchedule, deleteSchedule,
+  lockTimetable, getClassesAt, countSharedStudents, addSchedule, deleteSchedule,
   getAllCourses, getDepartmentCourses,
 };

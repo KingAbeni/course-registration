@@ -1,3 +1,4 @@
+const { validationResult } = require('express-validator');
 const courseModel = require('../models/courseModel');
 
 const getSchoolFaculties = async (req, res) => {
@@ -12,6 +13,9 @@ const getSchoolFaculties = async (req, res) => {
 
 const getCourses = async (req, res) => {
   try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
     const { search, departmentId, semester } = req.query;
     const courses = await courseModel.getAll({ search, departmentId, semester });
     res.json({ courses });
@@ -34,6 +38,9 @@ const getCourse = async (req, res) => {
 
 const getDepartments = async (req, res) => {
   try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
     const { schoolFacultyId } = req.query;
     const departments = await courseModel.getDepartments(schoolFacultyId ? Number(schoolFacultyId) : null);
     res.json({ departments });

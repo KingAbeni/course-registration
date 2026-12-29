@@ -1,8 +1,13 @@
 import { useState, useEffect } from 'react';
 import api from '../../services/api';
+import ExpandableHeader from '../../components/ExpandableHeader';
 import styles from './Faculty.module.css';
 
 const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const errorText = err => {
+  const d = err.response?.data;
+  return d?.conflicts ? `Conflict: ${d.conflicts[0]}` : d?.error||'Failed';
+};
 const fmtTime = t => { if(!t) return ''; const [h,m]=t.split(':'); const hr=Number(h); return `${hr%12||12}:${m} ${hr<12?'AM':'PM'}`; };
 
 export default function MyOfferings() {
@@ -62,12 +67,27 @@ export default function MyOfferings() {
     } catch (err) { showToast(err.response?.data?.error||'Failed','error'); }
   };
 
-  const handleStatusChange = async (offeringId, status) => {
+  // The server refuses a time at which enrolled students have another class. The teacher
+  // can go ahead anyway. Resolves to false if they don't.
+  const saveClassTime = async (send) => {
+    try { await send({}); }
+    catch (err) {
+      if (!err.response?.data?.clashing_students) throw err;
+      if (!window.confirm(`${err.response.data.error}. Save it anyway?`)) return false;
+      await send({ allow_clashes: true });
+    }
+    return true;
+  };
+
+  const handleStatusChange = async (o, status) => {
+    if (status==='cancelled' && o.current_enrollment>0
+        && !window.confirm(`Cancel ${o.code}? Its students will be told by email.`)) return;
     try {
-      await api.put(`/faculty/offerings/${offeringId}`, { status });
+      const saved = await saveClassTime(extra => api.put(`/faculty/offerings/${o.id}`, { status, ...extra }));
+      if (!saved) return;
       showToast(`Status set to ${status}`);
       load();
-    } catch { showToast('Failed','error'); }
+    } catch (err) { showToast(errorText(err),'error'); }
   };
 
   const handleAddSchedule = async (offeringId) => {
@@ -75,14 +95,13 @@ export default function MyOfferings() {
     if (!s.day_of_week || !s.start_time || !s.end_time) return showToast('Fill all schedule fields','error');
     setAddingSched(offeringId);
     try {
-      await api.post(`/faculty/offerings/${offeringId}/schedules`, s);
+      const saved = await saveClassTime(extra => api.post(`/faculty/offerings/${offeringId}/schedules`, { ...s, ...extra }));
+      if (!saved) return;
       showToast('Schedule added');
       setSchedForm(p=>({...p,[offeringId]:{}}));
       load();
-    } catch (err) {
-      const d = err.response?.data;
-      showToast(d?.conflicts ? `Conflict: ${d.conflicts[0]}` : d?.error||'Failed', 'error');
-    } finally { setAddingSched(null); }
+    } catch (err) { showToast(errorText(err),'error'); }
+    finally { setAddingSched(null); }
   };
 
   const handleDeleteSchedule = async (offeringId, scheduleId) => {
@@ -113,28 +132,28 @@ export default function MyOfferings() {
           <h3 className={styles.formTitle}>Open Course for Registration</h3>
           <div className={styles.formRow}>
             <div className={styles.field} style={{flex:2}}>
-              <label className={styles.label}>Course</label>
-              <select className={styles.input} value={form.course_id} required
+              <label className={styles.label} htmlFor="offering-course">Course</label>
+              <select id="offering-course" className={styles.input} value={form.course_id} required
                 onChange={e=>setForm(f=>({...f,course_id:e.target.value}))}>
                 <option value="">Select course…</option>
                 {courses.map(c=><option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
               </select>
             </div>
             <div className={styles.field}>
-              <label className={styles.label}>Semester</label>
-              <select className={styles.input} value={form.semester}
+              <label className={styles.label} htmlFor="offering-semester">Semester</label>
+              <select id="offering-semester" className={styles.input} value={form.semester}
                 onChange={e=>setForm(f=>({...f,semester:e.target.value}))}>
                 {['Fall','Spring','Summer'].map(s=><option key={s}>{s}</option>)}
               </select>
             </div>
             <div className={styles.field} style={{width:'100px'}}>
-              <label className={styles.label}>Year</label>
-              <input className={styles.input} type="number" min={2020} value={form.academic_year}
+              <label className={styles.label} htmlFor="offering-year">Year</label>
+              <input id="offering-year" className={styles.input} type="number" min={2020} max={2100} value={form.academic_year}
                 onChange={e=>setForm(f=>({...f,academic_year:e.target.value}))} required />
             </div>
             <div className={styles.field} style={{width:'90px'}}>
-              <label className={styles.label}>Capacity</label>
-              <input className={styles.input} type="number" min={1} value={form.max_enrollment}
+              <label className={styles.label} htmlFor="offering-capacity">Capacity</label>
+              <input id="offering-capacity" className={styles.input} type="number" min={1} value={form.max_enrollment}
                 onChange={e=>setForm(f=>({...f,max_enrollment:e.target.value}))} required />
             </div>
           </div>
@@ -149,7 +168,8 @@ export default function MyOfferings() {
         <div className={styles.list}>
           {offerings.map(o=>(
             <div key={o.id} className={styles.card}>
-              <div className={styles.cardTop} onClick={()=>setExpanded(expanded===o.id?null:o.id)}>
+              <ExpandableHeader className={styles.cardTop} open={expanded===o.id}
+                onToggle={()=>setExpanded(expanded===o.id?null:o.id)}>
                 <div>
                   <span className={styles.code}>{o.code}</span>
                   <span className={styles.name}> {o.name}</span>
@@ -158,9 +178,9 @@ export default function MyOfferings() {
                 <div className={styles.cardRight}>
                   <span className={`${styles.statusBadge} ${styles['s_'+o.status]}`}>{o.status}</span>
                   <span className={styles.capInfo}>{o.current_enrollment}/{o.max_enrollment}</span>
-                  <span className={styles.chevron}>{expanded===o.id?'▲':'▼'}</span>
+                  <span className={styles.chevron} aria-hidden="true">{expanded===o.id?'▲':'▼'}</span>
                 </div>
-              </div>
+              </ExpandableHeader>
 
               {expanded===o.id && (
                 <div className={styles.cardBody}>
@@ -174,7 +194,7 @@ export default function MyOfferings() {
                         ({o.max_enrollment - o.current_enrollment} spots left)
                       </span>
                       <input className={styles.inputSm} type="number" min={o.current_enrollment||1}
-                        placeholder="New max" value={editCap[o.id]||''}
+                        placeholder="New max" aria-label="New maximum enrollment" value={editCap[o.id]||''}
                         onChange={e=>setEditCap(p=>({...p,[o.id]:e.target.value}))} />
                       <button className={styles.btnSecondary}
                         onClick={()=>handleUpdateCap(o.id)} disabled={!editCap[o.id]}>Update</button>
@@ -188,7 +208,7 @@ export default function MyOfferings() {
                       {['active','cancelled','completed'].map(s=>(
                         <button key={s}
                           className={`${styles.statusBtn} ${o.status===s?styles.statusBtnActive:''}`}
-                          onClick={()=>handleStatusChange(o.id,s)} disabled={o.status===s}>
+                          onClick={()=>handleStatusChange(o,s)} disabled={o.status===s}>
                           {s}
                         </button>
                       ))}
@@ -211,19 +231,19 @@ export default function MyOfferings() {
                   }
 
                   <div className={styles.schedFormRow}>
-                    <select className={styles.inputSm}
+                    <select className={styles.inputSm} aria-label="Day"
                       value={schedForm[o.id]?.day_of_week||''}
                       onChange={e=>sf(o.id,'day_of_week',e.target.value)}>
                       <option value="">Day…</option>
                       {DAYS.map(d=><option key={d}>{d}</option>)}
                     </select>
-                    <input className={styles.inputSm} type="time"
+                    <input className={styles.inputSm} type="time" aria-label="Start time"
                       value={schedForm[o.id]?.start_time||''}
                       onChange={e=>sf(o.id,'start_time',e.target.value)} />
-                    <input className={styles.inputSm} type="time"
+                    <input className={styles.inputSm} type="time" aria-label="End time"
                       value={schedForm[o.id]?.end_time||''}
                       onChange={e=>sf(o.id,'end_time',e.target.value)} />
-                    <input className={styles.inputSm} placeholder="Room (opt.)"
+                    <input className={styles.inputSm} placeholder="Room (opt.)" aria-label="Room" maxLength={50}
                       value={schedForm[o.id]?.room||''}
                       onChange={e=>sf(o.id,'room',e.target.value)} />
                     <button className={styles.btnSecondary}

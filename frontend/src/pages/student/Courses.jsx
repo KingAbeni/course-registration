@@ -19,6 +19,7 @@ export default function Courses() {
   const [semester, setSemester]       = useState('');
   const [loading, setLoading]         = useState(true);
   const [registering, setRegistering] = useState(null);
+  const [myStatus, setMyStatus]       = useState({}); // offering id → 'pending' or 'approved'
   const [toast, setToast]             = useState(null);
 
   const showToast = (msg, type = 'success') => {
@@ -42,10 +43,21 @@ export default function Courses() {
     }
   }, [search, deptId, semester]);
 
+  // If this fails, the Register buttons stay and the server refuses a second request
+  const fetchMyStatus = () =>
+    api.get('/registrations/my')
+      .then(({ data }) => setMyStatus(Object.fromEntries(
+        data.registrations
+          .filter((r) => r.status === 'pending' || r.status === 'approved')
+          .map((r) => [r.offering_id, r.status])
+      )))
+      .catch(() => {});
+
   useEffect(() => {
     api.get('/courses/departments')
       .then(({ data }) => setDepartments(data.departments))
       .catch(() => {});
+    fetchMyStatus();
   }, []);
 
   useEffect(() => {
@@ -59,10 +71,11 @@ export default function Courses() {
       const { data } = await api.post('/registrations', { offering_id: offeringId });
       showToast(data.message);
       fetchCourses();
+      fetchMyStatus();
     } catch (err) {
       const d = err.response?.data;
       const msg = d?.missing
-        ? `Missing prerequisites: ${d.missing.join(', ')}`
+        ? `Take these courses in an earlier semester first: ${d.missing.join(', ')}`
         : d?.conflicts
         ? `Schedule conflict: ${d.conflicts.join(', ')}`
         : d?.error || 'Registration failed';
@@ -85,16 +98,19 @@ export default function Courses() {
         <input
           className={styles.searchInput}
           placeholder="Search by name or code…"
+          aria-label="Search by name or code"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <select className={styles.select} value={deptId} onChange={(e) => setDeptId(e.target.value)}>
+        <select className={styles.select} aria-label="Department"
+          value={deptId} onChange={(e) => setDeptId(e.target.value)}>
           <option value="">All Departments</option>
           {departments.map((d) => (
             <option key={d.id} value={d.id}>{d.name}</option>
           ))}
         </select>
-        <select className={styles.select} value={semester} onChange={(e) => setSemester(e.target.value)}>
+        <select className={styles.select} aria-label="Semester"
+          value={semester} onChange={(e) => setSemester(e.target.value)}>
           <option value="">All Semesters</option>
           <option value="Fall">Fall</option>
           <option value="Spring">Spring</option>
@@ -120,6 +136,11 @@ export default function Courses() {
               )}
               {course.description && (
                 <p className={styles.desc}>{course.description}</p>
+              )}
+              {course.prerequisites.length > 0 && (
+                <p className={styles.dept}>
+                  Prerequisites: {course.prerequisites.map((p) => `${p.code} — ${p.name}`).join(', ')}
+                </p>
               )}
 
               {course.offerings.length === 0 ? (
@@ -148,13 +169,19 @@ export default function Courses() {
                       </ul>
                     )}
 
-                    <button
-                      className={styles.registerBtn}
-                      disabled={off.spots_left <= 0 || registering === off.id}
-                      onClick={() => handleRegister(off.id)}
-                    >
-                      {registering === off.id ? 'Registering…' : 'Register'}
-                    </button>
+                    {myStatus[off.id] ? (
+                      <span className={`${styles.badge} ${myStatus[off.id] === 'approved' ? styles.badgeApproved : styles.badgePending}`}>
+                        {myStatus[off.id] === 'approved' ? 'Registered' : 'Waiting for approval'}
+                      </span>
+                    ) : (
+                      <button
+                        className={styles.registerBtn}
+                        disabled={off.spots_left <= 0 || registering === off.id}
+                        onClick={() => handleRegister(off.id)}
+                      >
+                        {registering === off.id ? 'Registering…' : 'Register'}
+                      </button>
+                    )}
                   </div>
                 ))
               )}

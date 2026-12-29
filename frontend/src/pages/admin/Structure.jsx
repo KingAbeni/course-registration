@@ -120,14 +120,14 @@ export default function Structure() {
             <h3 className={styles.formTitle}>{fEditing ? 'Edit Faculty' : 'New Faculty'}</h3>
             <div className={styles.formRow}>
               <div className={styles.field} style={{ flex: 3 }}>
-                <label className={styles.label}>Name</label>
-                <input className={styles.input} value={fForm.name} required
+                <label className={styles.label} htmlFor="faculty-name">Name</label>
+                <input id="faculty-name" className={styles.input} value={fForm.name} required
                   placeholder="Faculty of Engineering"
                   onChange={e => setFForm(f => ({ ...f, name: e.target.value }))} />
               </div>
               <div className={styles.field} style={{ maxWidth: '120px' }}>
-                <label className={styles.label}>Code</label>
-                <input className={styles.input} value={fForm.code} required
+                <label className={styles.label} htmlFor="faculty-code">Code</label>
+                <input id="faculty-code" className={styles.input} value={fForm.code} required
                   placeholder="ENG"
                   onChange={e => setFForm(f => ({ ...f, code: e.target.value }))} />
               </div>
@@ -179,22 +179,22 @@ export default function Structure() {
             <h3 className={styles.formTitle}>{dEditing ? 'Edit Department' : 'New Department'}</h3>
             <div className={styles.formRow}>
               <div className={styles.field} style={{ flex: 2 }}>
-                <label className={styles.label}>Faculty *</label>
-                <select className={styles.input} value={dForm.school_faculty_id} required
+                <label className={styles.label} htmlFor="dept-faculty">Faculty *</label>
+                <select id="dept-faculty" className={styles.input} value={dForm.school_faculty_id} required
                   onChange={e => setDForm(d => ({ ...d, school_faculty_id: e.target.value }))}>
                   <option value="">— Select faculty —</option>
                   {faculties.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
               </div>
               <div className={styles.field} style={{ flex: 3 }}>
-                <label className={styles.label}>Department Name</label>
-                <input className={styles.input} value={dForm.name} required
+                <label className={styles.label} htmlFor="dept-name">Department Name</label>
+                <input id="dept-name" className={styles.input} value={dForm.name} required
                   placeholder="Computer Science"
                   onChange={e => setDForm(d => ({ ...d, name: e.target.value }))} />
               </div>
               <div className={styles.field} style={{ maxWidth: '120px' }}>
-                <label className={styles.label}>Code</label>
-                <input className={styles.input} value={dForm.code} required
+                <label className={styles.label} htmlFor="dept-code">Code</label>
+                <input id="dept-code" className={styles.input} value={dForm.code} required
                   placeholder="CS"
                   onChange={e => setDForm(d => ({ ...d, code: e.target.value }))} />
               </div>

@@ -1,13 +1,15 @@
 const { Router } = require('express');
-const { body } = require('express-validator');
 const { register, getMyRegistrations, getTimetable, drop } = require('../controllers/registrationController');
 const { authenticate, authorize } = require('../middleware/auth');
+const { id, checkIdParam } = require('../middleware/validators');
 
 const router = Router();
 
+router.param('id', checkIdParam);
+
 // Student only
 router.post('/', authenticate, authorize('student'), [
-  body('offering_id').isInt({ min: 1 }).withMessage('Valid offering ID required'),
+  id('offering_id', 'Valid offering ID required'),
 ], register);
 
 router.get('/my',        authenticate, authorize('student'), getMyRegistrations);

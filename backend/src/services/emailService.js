@@ -1,4 +1,5 @@
 require('dotenv').config();
+const nodemailer = require('nodemailer');
 
 // ─── Console logger (development) ───────────────────────────────────────────
 
@@ -44,10 +45,11 @@ No-reply: noreply@ucrp.edu`,
   }),
 
   registrationConfirmation: (name, courseName, offeringDetails) => ({
-    subject: `Registration confirmed — ${courseName}`,
+    subject: `Registration received — ${courseName}`,
     body: `Hello ${name},
 
-Your course registration has been confirmed.
+Your registration request has been received. It is waiting for your
+advisor's approval, and you will get another email once it is decided.
 
   Course  : ${courseName}
   Section : ${offeringDetails.semester} ${offeringDetails.academic_year}
@@ -55,7 +57,7 @@ Your course registration has been confirmed.
   Schedule: ${offeringDetails.schedule}
   Room    : ${offeringDetails.room || 'TBA'}
 
-You can view your full timetable on the student portal.
+You can follow its status under My Registrations on the student portal.
 
 ──────────────────────────────────────────────────
 University Course Registration Portal
@@ -115,6 +117,22 @@ University Course Registration Portal
 No-reply: noreply@ucrp.edu`,
   }),
 
+  classCancelled: (name, courseName) => ({
+    subject: `Class cancelled — ${courseName}`,
+    body: `Hello ${name},
+
+A class you registered for has been cancelled.
+
+  Course : ${courseName}
+
+It is no longer on your timetable, so you can register for another
+class at that time on the student portal.
+
+──────────────────────────────────────────────────
+University Course Registration Portal
+No-reply: noreply@ucrp.edu`,
+  }),
+
   advisorPendingApproval: (advisorName, studentName, courseName) => ({
     subject: `Enrollment request pending — ${studentName}`,
     body: `Hello ${advisorName},
@@ -134,6 +152,26 @@ No-reply: noreply@ucrp.edu`,
 
 };
 
+// ─── Mail server (production) ────────────────────────────────────────────────
+
+let transporter;
+
+const getTransporter = () => {
+  if (!transporter) {
+    const { EMAIL_HOST, EMAIL_PORT, EMAIL_USER, EMAIL_PASSWORD } = process.env;
+    const port = Number(EMAIL_PORT) || 587;
+    transporter = nodemailer.createTransport({
+      host: EMAIL_HOST,
+      port,
+      secure: port === 465,      // encrypted from the start
+      requireTLS: port === 587,  // has to switch to encryption before signing in
+      pool: true,                // one connection for several messages, such as to a whole class
+      ...(EMAIL_USER ? { auth: { user: EMAIL_USER, pass: EMAIL_PASSWORD } } : {}),
+    });
+  }
+  return transporter;
+};
+
 // ─── Send function ────────────────────────────────────────────────────────────
 
 const sendEmail = async ({ to, subject, body }) => {
@@ -141,9 +179,16 @@ const sendEmail = async ({ to, subject, body }) => {
     logEmail({ to, subject, body });
     return;
   }
-  // TODO Epic 7 (UCRP-19): plug in nodemailer / SendGrid here
-  // const transporter = nodemailer.createTransport({ ... });
-  // await transporter.sendMail({ from: process.env.EMAIL_FROM, to, subject, html: ... });
+  if (!process.env.EMAIL_HOST) {
+    console.error(`Email not sent because EMAIL_HOST is not set: "${subject}" to ${to}`);
+    return;
+  }
+  await getTransporter().sendMail({
+    from: process.env.EMAIL_FROM,
+    to: { name: '', address: to },
+    subject,
+    text: body,
+  });
 };
 
 // ─── Convenience senders ─────────────────────────────────────────────────────
@@ -174,6 +219,11 @@ const sendScheduleUpdate = (to, name, courseName, changes) => {
   return sendEmail({ to, subject, body });
 };
 
+const sendClassCancelled = (to, name, courseName) => {
+  const { subject, body } = templates.classCancelled(name, courseName);
+  return sendEmail({ to, subject, body });
+};
+
 const sendAdvisorPendingApproval = (to, advisorName, studentName, courseName) => {
   const { subject, body } = templates.advisorPendingApproval(advisorName, studentName, courseName);
   return sendEmail({ to, subject, body });
@@ -185,5 +235,6 @@ module.exports = {
   sendRegistrationApproved,
   sendRegistrationRejected,
   sendScheduleUpdate,
+  sendClassCancelled,
   sendAdvisorPendingApproval,
 };

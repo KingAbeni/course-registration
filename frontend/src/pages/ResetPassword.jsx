@@ -26,7 +26,7 @@ export default function ResetPassword() {
       await api.post('/auth/reset-password', { token, password: form.password });
       navigate('/login?reset=success');
     } catch (err) {
-      setError(err.response?.data?.error || 'Reset failed. The link may have expired.');
+      setError(err.response?.data?.error || 'Something went wrong. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -51,8 +51,9 @@ export default function ResetPassword() {
         <form onSubmit={handleSubmit} className={styles.form}>
           {error && <p className={styles.error}>{error}</p>}
 
-          <label className={styles.label}>New Password</label>
+          <label className={styles.label} htmlFor="password">New Password</label>
           <input
+            id="password"
             className={styles.input}
             type="password"
             name="password"
@@ -63,8 +64,9 @@ export default function ResetPassword() {
             autoFocus
           />
 
-          <label className={styles.label}>Confirm Password</label>
+          <label className={styles.label} htmlFor="confirm">Confirm Password</label>
           <input
+            id="confirm"
             className={styles.input}
             type="password"
             name="confirm"

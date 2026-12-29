@@ -2,9 +2,11 @@ require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 const http = require('http');
 const app  = require('../src/app');
 const pool = require('../src/config/db');
+const { createStaff, createDepartment, cleanUp } = require('./helpers');
 
 const PORT = 5094;
 const TS   = Date.now();
+let server, failed = 0;
 let adminToken, advisorToken, studentToken, studentId, regId;
 
 const req = (method, path, body, auth) => new Promise((resolve, reject) => {
@@ -25,20 +27,32 @@ const req = (method, path, body, auth) => new Promise((resolve, reject) => {
   r.end();
 });
 
-const ok = (label, s, b) => {
-  const icon = s >= 200 && s < 300 ? '✅' : s === 400 || s === 409 || s === 422 ? '⚠️ ' : '❌';
-  console.log(icon + ' ' + label + ' → ' + s + (b.error ? ' | ' + b.error : b.message ? ' | ' + b.message : ''));
+const ok = (label, s, b, expected = 200) => {
+  if (s !== expected) failed++;
+  console.log((s === expected ? '✅' : '❌') + ' ' + label + ' → ' + s + (b.error ? ' | ' + b.error : b.message ? ' | ' + b.message : ''));
+};
+
+const count = (label, list, expected) => {
+  if (list?.length !== expected) failed++;
+  console.log((list?.length === expected ? '   ' : '❌ ') + label + ': ' + list?.length + ' (expected ' + expected + ')');
+};
+
+// Staff can't sign up themselves, so they are added and then signed in
+const staff = async (name, prefix, role) => {
+  const email = prefix + TS + '@t.test';
+  await createStaff(name, email, role);
+  return req('POST', '/auth/login', { email, password: 'pass123' });
 };
 
 const run = async () => {
   await pool.query('SELECT NOW()');
-  const server = app.listen(PORT);
+  server = app.listen(PORT);
   await new Promise(r => setTimeout(r, 200));
 
   // seed users
   const [adm, adv, stu] = await Promise.all([
-    req('POST', '/auth/register', { name: 'Admin',     email: 'adm' + TS + '@t.test', password: 'pass123', role: 'admin' }),
-    req('POST', '/auth/register', { name: 'Advisor',   email: 'adv' + TS + '@t.test', password: 'pass123', role: 'advisor' }),
+    staff('Admin',   'adm', 'admin'),
+    staff('Advisor', 'adv', 'advisor'),
     req('POST', '/auth/register', { name: 'Student A', email: 'stu' + TS + '@t.test', password: 'pass123', role: 'student' }),
   ]);
   adminToken   = adm.b.token;
@@ -60,7 +74,7 @@ const run = async () => {
   ok('GET  /admin/users?role=student', r2.s, r2.b);
 
   const r3 = await req('POST', '/admin/users', { name: 'New Faculty', email: 'nf' + TS + '@t.test', password: 'pass123', role: 'faculty' }, adminToken);
-  ok('POST /admin/users (create user)', r3.s, r3.b);
+  ok('POST /admin/users (create user)', r3.s, r3.b, 201);
   const newUserId = r3.b.user?.id;
 
   const r4 = await req('PUT', '/admin/users/' + newUserId, { role: 'advisor' }, adminToken);
@@ -91,26 +105,26 @@ const run = async () => {
   // ── Advisor: students ───────────────────────────────────────
   const r11 = await req('GET', '/advisor/students', null, advisorToken);
   ok('GET  /advisor/students', r11.s, r11.b);
-  console.log('   assigned students:', r11.b.students?.length);
+  count('assigned students', r11.b.students, 1);
 
   const r12 = await req('GET', '/advisor/students/' + studentId + '/history', null, advisorToken);
   ok('GET  /advisor/students/:id/history', r12.s, r12.b);
 
   const r13 = await req('GET', '/advisor/approvals/pending', null, advisorToken);
   ok('GET  /advisor/approvals/pending (empty)', r13.s, r13.b);
-  console.log('   pending:', r13.b.approvals?.length);
+  count('pending', r13.b.approvals, 0);
 
   // ── Create a registration to approve ────────────────────────
-  const cr  = await req('POST', '/auth/register', { name: 'Fac', email: 'fac' + TS + '@t.test', password: 'pass123', role: 'faculty' });
-  const crs = await req('POST', '/faculty/courses', { code: 'SP' + TS.toString().slice(-3), name: 'Sprint4 Course', credits: 3 }, cr.b.token);
+  const cr  = await staff('Fac', 'fac', 'faculty');
+  const crs = await req('POST', '/faculty/courses', { code: 'SP' + TS.toString().slice(-3), name: 'Sprint4 Course', credits: 3, department_id: await createDepartment(TS) }, cr.b.token);
   const off = await req('POST', '/faculty/offerings', { course_id: crs.b.course.id, semester: 'Fall', academic_year: 2026, max_enrollment: 30 }, cr.b.token);
   const reg = await req('POST', '/registrations', { offering_id: off.b.offering.id }, studentToken);
-  ok('POST /registrations (student registers)', reg.s, reg.b);
+  ok('POST /registrations (student registers)', reg.s, reg.b, 201);
   regId = reg.b.registration?.id;
 
   const r14 = await req('GET', '/advisor/approvals/pending', null, advisorToken);
   ok('GET  /advisor/approvals/pending (1 item)', r14.s, r14.b);
-  console.log('   pending:', r14.b.approvals?.length);
+  count('pending', r14.b.approvals, 1);
 
   const r15 = await req('PATCH', '/advisor/approvals/' + regId + '/approve', null, advisorToken);
   ok('PATCH /advisor/approvals/:id/approve', r15.s, r15.b);
@@ -125,22 +139,22 @@ const run = async () => {
   // ── History ─────────────────────────────────────────────────
   const r19 = await req('GET', '/advisor/approvals/all', null, advisorToken);
   ok('GET  /advisor/approvals/all', r19.s, r19.b);
-  console.log('   history entries:', r19.b.approvals?.length);
+  count('history entries', r19.b.approvals, 2);
 
   // ── RBAC ────────────────────────────────────────────────────
   const r17 = await req('GET', '/admin/users', null, advisorToken);
-  ok('GET  /admin/users as advisor (403)', r17.s, r17.b);
+  ok('GET  /admin/users as advisor (403)', r17.s, r17.b, 403);
 
   const r18 = await req('GET', '/advisor/students', null, studentToken);
-  ok('GET  /advisor/students as student (403)', r18.s, r18.b);
+  ok('GET  /advisor/students as student (403)', r18.s, r18.b, 403);
 
-  // ── Cleanup ─────────────────────────────────────────────────
-  await pool.query("DELETE FROM users WHERE email LIKE '%" + TS + "%'");
   console.log('═'.repeat(60));
-  console.log('  All tests passed — cleaned up');
+  console.log(failed ? '  ' + failed + ' checks failed' : '  All tests passed');
   console.log('═'.repeat(60) + '\n');
-  server.close();
-  await pool.end();
+  if (failed > 0) process.exitCode = 1;
 };
 
-run().catch(e => { console.error('Test failed:', e.message); pool.end(); process.exit(1); });
+run()
+  .finally(() => cleanUp(TS))
+  .catch(e => { console.error('Test failed:', e); process.exitCode = 1; })
+  .finally(() => { server?.close(); return pool.end(); });
